@@ -205,3 +205,10 @@ input:focus, textarea:focus { outline: 2px solid var(--mint); outline-offset: 1p
 .breakdown td { padding: 6px 4px; border-bottom: 1px solid var(--line); }
 .breakdown tr.best td { color: var(--mint); }
 .warn-box { border-color: var(--warn); }
+
+/* Time-of-day policy banner */
+.policy { border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; background: rgba(94, 230, 184, 0.1); border: 1px solid rgba(94, 230, 184, 0.45); }
+.policy.late-night { background: rgba(127, 168, 255, 0.1); border-color: rgba(127, 168, 255, 0.5); }
+.policy.evening { background: var(--card); border-color: var(--line); }
+.policy span { color: var(--warn); }
+.mini-badge.muted { background: var(--line); color: var(--muted); }

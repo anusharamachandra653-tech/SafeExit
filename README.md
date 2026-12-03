@@ -64,7 +64,16 @@ Phone ──after trip──► /api/feedback updates your factor weights and sa
 - **Learning** means preference learning, not model training. Every trip moves the rider's weights (e.g. "lighting matters more to me") and the safety/speed balance. The orchestrator also reads the last 5 trip notes and community averages, so it can say things like "you rated the tram 4/5 last time".
 - Every agent report shows its **status** (Live / Estimated / Partial / Unavailable), sources, and how long it took.
 
-## 3. Honest limitations (say these in the demo)
+## 3. Time-of-day policy (lib/policy.js)
+| Window | Rule | Exceptions |
+|---|---|---|
+| 6 AM–4 PM | Public options first (tram, subway, walk, bike); agents pick which | Severe weather alert / very bad weather, or no public option → all options compete |
+| 4–10 PM | The condition-aware score decides | — |
+| 10 PM–6 AM | Door-to-door rideshare first | Rideshare over budget or switched off → safest public option |
+
+The active rule is shown at the top of every result and in "Why this ranking?". Claude must pick within it; anything else is rejected. Change the hours in `POLICY_HOURS`.
+
+## 4. Honest limitations (say these in the demo)
 | Area | Reality |
 |---|---|
 | Crime | NYPD data is **historical** and published quarterly. It shows reported incidents near a path at a similar hour, not live danger. Reporting differs by neighborhood. |
@@ -75,9 +84,9 @@ Phone ──after trip──► /api/feedback updates your factor weights and sa
 | Coverage | NYC only (the data sources are NYC datasets). |
 | Free services | OSRM, Nominatim and Overpass are free community servers with rate limits: fine for a demo, not for production traffic. |
 
-## 4. Demo video script (about 3 minutes)
+## 5. Demo video script (about 3 minutes)
 1. **Home:** tap the *Demo trip* card (Cornell Tech → Trader Joe's). Mention you can type any NYC address or use GPS.
-2. Optional: **Leave at… 11:30 PM** to show night behavior (lighting and isolation start to matter).
+2. Show the policy: plan with **Leave at… 10:00 AM** (→ tram, green "Daytime" banner), then **Leave at… 11:30 PM** (→ rideshare, blue "Late night" banner). Open "Why this ranking?" each time.
 3. **Find my safest option:** narrate the Analyzing screen. Each agent turns green with its timing and status, then the orchestrator runs.
 4. **Results:** read the headline and why. Point at the risk bars per option. Tap a different option to see its legs on the map (dashed = estimated). Open the **Crime Agent** report to show the sources and the caveat.
 5. **Preferences:** set a budget of $5. The rideshare is now marked over budget and drops. Then reset the budget.
@@ -85,7 +94,7 @@ Phone ──after trip──► /api/feedback updates your factor weights and sa
 7. **Arrive → feedback:** rate 2/5, pick *Lighting*, choose *Should have been safer*. Show **What SafeExit learned** (weights moved).
 8. **Plan the same trip again:** the balance has shifted, and the orchestrator's reasoning can now cite your feedback.
 
-## 5. Project layout
+## 6. Project layout
 ```
 app/api/recommend   streaming orchestrator endpoint
 app/api/track       live-trip check-ins

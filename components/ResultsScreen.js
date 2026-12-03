@@ -31,7 +31,7 @@ export default function ResultsScreen({ result, origin, dest, selectedId, setSel
   const [openAgent, setOpenAgent] = useState(null);
   const [showInfo, setShowInfo] = useState(false);
   const [showWhy, setShowWhy] = useState(false);
-  const { decision, candidates, ranking, agents, conditions } = result;
+  const { decision, candidates, ranking, agents, conditions, policy } = result;
   const byId = Object.fromEntries(candidates.map((c) => [c.id, c]));
   const rankById = Object.fromEntries(ranking.map((r) => [r.id, r]));
   const rec = byId[decision.recommendedId];
@@ -58,6 +58,15 @@ export default function ResultsScreen({ result, origin, dest, selectedId, setSel
         ]}
       />
 
+      {policy && policy.window !== 'none' && (
+        <div className={`policy ${policy.window}`}>
+          <strong>
+            {policy.window === 'day' ? '🚡 ' : policy.window === 'late-night' ? '🚗 ' : '⚖︎ '}
+            {policy.label}
+          </strong>
+          {policy.overrideReason && <span>{policy.overrideReason}</span>}
+        </div>
+      )}
       {conditions && (
         <div className={`conditions ${conditions.label}`}>
           <strong>
@@ -113,6 +122,9 @@ export default function ResultsScreen({ result, origin, dest, selectedId, setSel
       {showWhy && conditions && (
         <div className="card breakdown">
           <p className="hint">
+            Order: within budget → allowed by the time-of-day policy ({policy?.label || 'none'}) → highest score.
+          </p>
+          <p className="hint">
             Score = {Math.round(conditions.effectiveSafetyPriority * 100)}% × safety + {Math.round((1 - conditions.effectiveSafetyPriority) * 100)}% × (55% time + 45% cost)
             {' '}+ learned mode preference. Your baseline is {Math.round(conditions.baseSafetyPriority * 100)}% safety; conditions ({conditions.reasons.join(', ')}) moved it to{' '}
             {Math.round(conditions.effectiveSafetyPriority * 100)}%. Risk under {conditions.comfortThreshold} counts as fully safe.
@@ -120,7 +132,7 @@ export default function ResultsScreen({ result, origin, dest, selectedId, setSel
           <table>
             <thead>
               <tr>
-                <th>Option</th><th>Risk</th><th>Safety</th><th>Time</th><th>Cost</th><th>Total</th>
+                <th>Option</th><th>Risk</th><th>Safety</th><th>Time</th><th>Cost</th><th>Total</th><th>Policy</th>
               </tr>
             </thead>
             <tbody>
@@ -135,6 +147,7 @@ export default function ResultsScreen({ result, origin, dest, selectedId, setSel
                     <strong>{Math.round(r.total)}</strong>
                     {r.affinityBonus ? <span className="hint"> ({r.affinityBonus > 0 ? '+' : ''}{r.affinityBonus})</span> : null}
                   </td>
+                  <td>{r.overBudget ? 'budget' : r.preferred ? '✓' : '—'}</td>
                 </tr>
               ))}
             </tbody>
@@ -154,6 +167,7 @@ export default function ResultsScreen({ result, origin, dest, selectedId, setSel
                 {MODE_ICON[c.mode]} {c.label}
                 {r.id === decision.recommendedId && <span className="mini-badge">Best</span>}
                 {r.overBudget && <span className="mini-badge warn">Over budget</span>}
+                {r.preferred === false && !r.overBudget && <span className="mini-badge muted">{policy?.window === 'day' ? 'Night option' : 'Day option'}</span>}
               </strong>
               <span>{formatMin(c.durationMin)}</span>
             </div>

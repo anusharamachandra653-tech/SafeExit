@@ -80,6 +80,13 @@ export default function DataInfoSheet({ onClose }) {
           </div>
         ))}
         <div className="card subtle info-block">
+          <strong>Time-of-day policy</strong>
+          <p className="hint">
+            6 AM–4 PM: public options first (tram, subway, walk, bike). The agents choose the best one; rideshare only competes in severe weather or when no public option exists.
+            4–10 PM: the data decides. 10 PM–6 AM: door-to-door rideshare first, unless it is over your budget or switched off. The active rule is shown at the top of every result.
+          </p>
+        </div>
+        <div className="card subtle info-block">
           <strong>How conditions change the weighting</strong>
           <p className="hint">
             On a clear day every option is usually safe enough, so cost and speed decide (walk, tram or subway). When it is dark, late or bad weather, safety counts much more, and a door-to-door ride can become the best choice. Options that are &quot;safe enough&quot; (risk under 15) are treated as equally safe.

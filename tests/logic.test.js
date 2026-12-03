@@ -10,6 +10,7 @@ import { rankCandidates, normalizeProfile, conditionsContext, effectiveSafetyPri
 import { applyFeedback, memoryNotes } from '../lib/learning.js';
 import { estimatePair, tramStatus, rideshareFare } from '../lib/routing.js';
 import { FOOTFALL_FACTOR, crimeTimeBand } from '../lib/agents/crime.js';
+import { policyFor } from '../lib/policy.js';
 import { extractJson } from '../lib/claude.js';
 
 const A = [40.7556, -73.9557];
@@ -239,4 +240,52 @@ test('feedback: unanswered trade-off does not move the balance; skipping the rec
 
 test('crime footfall factor is lower by day', () => {
   assert.ok(FOOTFALL_FACTOR[crimeTimeBand(14)] < FOOTFALL_FACTOR[crimeTimeBand(1)]);
+});
+
+// ---- Time-of-day policy -------------------------------------------------------
+// Worst case for the daytime rule: transit legs look risky in the data, rideshare looks spotless.
+const RISKY_TRANSIT = { tram: [70, 0, 20, 0], subway: [75, 0, 20, 0], walk: [90, 0, 30, 0], bike: [70, 0, 20, 0], rideshare: [0, 0, 0, 0] };
+
+test('10 AM sunny: public option (tram) even when rideshare scores safer', () => {
+  const agents = agentsFor(RISKY_TRANSIT, { sky: 'daylight', severity: 0, hour: 10 });
+  const { ranking, policy } = rankCandidates(OPTIONS, agents, { safetyPriority: 0.95 }, { hour: 10 });
+  assert.equal(policy.window, 'day');
+  assert.equal(ranking[0].id, 'tram', ranking.map((r) => `${r.id}:${r.total}`).join(' '));
+  assert.equal(ranking.find((r) => r.id === 'rideshare').preferred, false);
+});
+
+test('every daytime hour 6 AM–3 PM recommends a public option', () => {
+  for (let h = 6; h < 16; h++) {
+    const agents = agentsFor(RISKY_TRANSIT, { sky: h < 17 ? 'daylight' : 'dark', severity: 10, hour: h });
+    const { ranking } = rankCandidates(OPTIONS, agents, {}, { hour: h });
+    assert.notEqual(ranking[0].mode, 'rideshare', `hour ${h}`);
+  }
+});
+
+test('every late-night hour 10 PM–5 AM recommends rideshare', () => {
+  for (const h of [22, 23, 0, 1, 2, 3, 4, 5]) {
+    const agents = agentsFor({ tram: [10, 5, 10, 0], subway: [10, 5, 10, 0], walk: [20, 10, 20, 0], bike: [15, 10, 15, 0], rideshare: [1, 0, 1, 0] }, { sky: 'dark', severity: 0, hour: h });
+    const { ranking } = rankCandidates(OPTIONS, agents, {}, { hour: h });
+    assert.equal(ranking[0].mode, 'rideshare', `hour ${h}`);
+  }
+});
+
+test('late night but rideshare over budget: safest public option instead', () => {
+  const agents = agentsFor({ tram: [30, 20, 40, 0], subway: [40, 25, 50, 0], walk: [80, 50, 60, 0], bike: [60, 40, 50, 0], rideshare: [1, 0, 1, 0] }, { sky: 'dark', severity: 0, hour: 23 });
+  const { ranking, policy } = rankCandidates(OPTIONS, agents, { budget: 5 }, { hour: 23 });
+  assert.match(policy.overrideReason, /over your budget/);
+  assert.equal(ranking[0].id, 'tram');
+});
+
+test('daytime severe weather alert lets rideshare compete', () => {
+  const agents = agentsFor(RISKY_TRANSIT, { sky: 'daylight', severity: 85, hour: 11 });
+  agents.find((a) => a.id === 'weather').evidence.alerts = ['Blizzard Warning (Extreme)'];
+  const policy = policyFor(11, agents, []);
+  assert.equal(policy.preferModes, null);
+  assert.match(policy.overrideReason, /Severe weather/);
+});
+
+test('evening window: data decides', () => {
+  assert.equal(policyFor(21, [], []).preferModes, null);
+  assert.equal(policyFor(21, [], []).window, 'evening');
 });

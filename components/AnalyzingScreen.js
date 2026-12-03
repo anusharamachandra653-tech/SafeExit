@@ -12,7 +12,7 @@ const AGENTS = [
 const STATUS_TEXT = { live: 'Live data', estimated: 'Estimated', partial: 'Partial data', unavailable: 'Unavailable' };
 
 export default function AnalyzingScreen({ progress, onCancel }) {
-  const { stage, message, agents = {}, candidates = [], conditions } = progress;
+  const { stage, message, agents = {}, candidates = [], conditions, policy } = progress;
   const orchestrating = stage === 'orchestrator';
   return (
     <div className="screen">
@@ -53,6 +53,7 @@ export default function AnalyzingScreen({ progress, onCancel }) {
           <div>
             <div className="agent-name">Orchestrator Agent</div>
             <div className="hint">Weighs every report against your preferences and past feedback</div>
+            {policy && policy.window !== 'none' && <div className="hint">Policy: {policy.label}{policy.overrideReason ? `. ${policy.overrideReason}` : ''}</div>}
             {conditions && (
               <div className="hint">
                 Conditions: {conditions.label} ({conditions.reasons.join(', ')}) → {Math.round(conditions.effectiveSafetyPriority * 100)}% safety /{' '}

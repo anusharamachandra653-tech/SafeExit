@@ -92,7 +92,10 @@ globalThis.fetch = async (url, opts = {}) => {
       if (claudeMode === 'bad') return json({ content: [{ type: 'text', text: '{"recommended_id":"nope"}' }] });
       const payload = JSON.parse(body.messages[0].content);
       lastPayload = payload;
-      const pick = claudeMode === 'override' ? payload.options[payload.options.length - 1] : payload.options[0];
+      const pick =
+        claudeMode === 'override' ? payload.options[payload.options.length - 1]
+        : claudeMode === 'pick-rideshare' ? payload.options.find((o) => o.id === 'rideshare') || payload.options[0]
+        : payload.options[0];
       return json({ content: [{ type: 'text', text: JSON.stringify({
         recommended_id: pick.id, runner_up_id: payload.options[1].id, headline: 'Take the tram, short covered wait',
         why: ['Rain makes long walks worse.', 'Short exposed time.'], tradeoffs: ['Slightly slower than a car.'],
@@ -105,6 +108,7 @@ globalThis.fetch = async (url, opts = {}) => {
 };
 
 const { orchestrate } = await import('../lib/orchestrator.js');
+const byMode = (r, id) => r.candidates.find((c) => c.id === id)?.mode;
 
 test('full pipeline with Claude orchestrator', async () => {
   const events = [];
@@ -135,10 +139,27 @@ test('far-off Claude override is rejected', async () => {
   claudeMode = 'override';
   const r = await orchestrate({ origin: A, dest: B, when: new Date(), profile: {} });
   const last = r.ranking[r.ranking.length - 1];
-  if (r.ranking[0].total - last.total > 15) {
+  const allowed = last.preferred && r.ranking[0].total - last.total <= 8;
+  if (!allowed) {
     assert.equal(r.decidedBy, 'rules');
     assert.match(r.orchestratorError, /override rejected/);
   } else assert.equal(r.decidedBy, 'claude');
+});
+
+test('10 AM: Claude cannot push rideshare past the daytime policy', async () => {
+  claudeMode = 'pick-rideshare';
+  const tenAm = new Date('2026-12-04T15:00:00Z'); // 10:00 New York
+  const r = await orchestrate({ origin: A, dest: B, when: tenAm, profile: {} });
+  assert.equal(r.policy.window, 'day');
+  assert.notEqual(byMode(r, r.decision.recommendedId), 'rideshare');
+  claudeMode = 'good';
+});
+
+test('11 PM: rideshare is recommended', async () => {
+  const elevenPm = new Date('2026-12-04T04:00:00Z'); // 23:00 New York
+  const r = await orchestrate({ origin: A, dest: B, when: elevenPm, profile: {} });
+  assert.equal(r.policy.window, 'late-night');
+  assert.equal(byMode(r, r.decision.recommendedId), 'rideshare');
 });
 
 test('station lookup failure falls back to the built-in station table', async () => {

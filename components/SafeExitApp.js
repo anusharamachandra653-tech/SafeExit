@@ -73,7 +73,7 @@ export default function SafeExitApp() {
                   [ev.agent.id]: { done: true, status: ev.agent.status, summary: ev.agent.summary, ms: ev.agent.ms, dataUsed: ev.agent.dataUsed },
                 },
               };
-            if (ev.type === 'conditions') return { ...p, conditions: ev.conditions };
+            if (ev.type === 'conditions') return { ...p, conditions: ev.conditions, policy: ev.policy };
             return p;
           });
         },
