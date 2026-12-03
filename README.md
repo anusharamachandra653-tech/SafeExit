@@ -1,6 +1,10 @@
 # SafeExit v2: multi-agent safe-route recommendations for NYC
 
-Users create an account (email + password), then enter any start and destination in New York City. Modes compared: subway, tram, ferry, walking, bike share and rideshare (Uber/Lyft). Four specialist agents check live and public data, a Claude orchestrator picks the best option and explains the trade-offs, you get live tracking on an OpenStreetMap map, and feedback after the trip teaches the system your preferences.
+Users create an account (email + password), then enter any start and destination in New York City. All six modes are compared every time: subway, Roosevelt Island Tram, ferry, walking, Citi Bike and rideshare (Uber/Lyft). Modes that can't serve a trip are listed with the reason.
+
+**Live data:** subway & ferry itineraries from [Transitous](https://transitous.org) (official MTA / NYC Ferry timetables + live updates; free for non-commercial use, attribution required), live Citi Bike dock availability (GBFS), OpenStreetMap routing, Open-Meteo + NWS weather, NYPD and 311 open data.
+
+**Recommendation rule:** within budget → time-of-day rule → rated Safe (≥75) → best score. If any option is rated Safe, a Safe option is always recommended, and if a safer option exists the explanation says why it wasn't chosen. Four specialist agents check live and public data, a Claude orchestrator picks the best option and explains the trade-offs, you get live tracking on an OpenStreetMap map, and feedback after the trip teaches the system your preferences.
 
 Demo trip built in: **Cornell Tech → Trader Joe's, 405 E 59th St** (one tap on the home screen).
 

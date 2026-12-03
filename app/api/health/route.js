@@ -16,6 +16,8 @@ const CHECKS = [
   ['NYPD complaints', 'https://data.cityofnewyork.us/resource/5uac-w243.json?$limit=1', {}],
   ['NYC 311', 'https://data.cityofnewyork.us/resource/erm2-nwe9.json?$limit=1', {}],
   ['OSRM foot', 'https://routing.openstreetmap.de/routed-foot/route/v1/foot/-73.9557,40.7556;-73.9604,40.7591?overview=false', { 'User-Agent': config.userAgent }],
+  ['Transitous (live transit)', 'https://api.transitous.org/api/v5/plan?fromPlace=40.7556,-73.9557&toPlace=40.7596,-73.9612&transitModes=SUBWAY&directModes=', { 'User-Agent': `SafeExit/3.0 (${config.userAgent})` }],
+  ['Citi Bike live status', 'https://gbfs.citibikenyc.com/gbfs/en/station_status.json', {}],
   ['Nominatim', 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=Cornell%20Tech', { 'User-Agent': config.userAgent }],
 ];
 

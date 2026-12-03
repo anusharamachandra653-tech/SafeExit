@@ -220,3 +220,11 @@ input:focus, textarea:focus { outline: 2px solid var(--mint); outline-offset: 1p
 .center { text-align: center; }
 .center-screen { align-items: center; justify-content: center; min-height: 100dvh; }
 .account-row { padding: 8px 10px; background: var(--bg); border-radius: 10px; }
+
+/* Option states */
+.option.unavailable { opacity: 0.6; cursor: default; border: 1px dashed var(--line); background: transparent; }
+.mini-badge.safest { background: #7FA8FF; color: #0b1630; }
+.mini-badge.live { background: transparent; color: var(--mint); border: 1px solid var(--mint); }
+.lvl.safe { color: var(--mint); }
+.lvl.use-caution { color: var(--warn); }
+.lvl.higher-risk { color: var(--bad); }

@@ -4,7 +4,8 @@ import { useState } from 'react';
 import MapView from './MapView.js';
 import DataTable from './DataTable.js';
 import DataInfoSheet from './DataInfoSheet.js';
-import { FACTOR_LABEL, MODE_ICON, formatCost, formatMin } from '../lib/client/presets.js';
+import { FACTOR_LABEL, MODE_ICON, MODE_NAME, formatCost, formatMin } from '../lib/client/presets.js';
+import { safetyLevel } from '../lib/scoring.js';
 
 const STATUS_TEXT = { live: 'Live', estimated: 'Estimated', partial: 'Partial', unavailable: 'Unavailable' };
 
@@ -36,6 +37,8 @@ export default function ResultsScreen({ result, origin, dest, selectedId, setSel
   const rankById = Object.fromEntries(ranking.map((r) => [r.id, r]));
   const rec = byId[decision.recommendedId];
   const selected = byId[selectedId] || rec;
+  const safestId = [...ranking].sort((a, b) => b.safetyScore - a.safetyScore)[0]?.id;
+  const unavailable = result.unavailable || [];
 
   return (
     <div className="screen">
@@ -67,7 +70,7 @@ export default function ResultsScreen({ result, origin, dest, selectedId, setSel
           {MODE_ICON[rec.mode]} {decision.headline || rec.label}
         </h2>
         <div className="meta">
-          {rec.label} · {formatMin(rec.durationMin)} · {formatCost(rec.cost)} · safety {rankById[rec.id]?.safetyScore}/100
+          {rec.label} · {formatMin(rec.durationMin)} · {formatCost(rec.cost)} · {safetyLevel(rankById[rec.id]?.safetyScore)} ({rankById[rec.id]?.safetyScore}/100)
         </div>
         <ul className="why">
           {decision.why.map((w, i) => <li key={i}>{w}</li>)}
@@ -140,14 +143,16 @@ export default function ResultsScreen({ result, origin, dest, selectedId, setSel
             <div className="row-between">
               <strong>
                 {MODE_ICON[c.mode]} {c.label}
-                {r.id === decision.recommendedId && <span className="mini-badge">Best</span>}
+                {r.id === decision.recommendedId && <span className="mini-badge">Recommended</span>}
+                {r.id === safestId && <span className="mini-badge safest">Safest</span>}
+                {c.live && <span className="mini-badge live">Live times</span>}
                 {r.overBudget && <span className="mini-badge warn">Over budget</span>}
                 {r.preferred === false && !r.overBudget && <span className="mini-badge muted">{policy?.window === 'day' ? 'Night option' : 'Day option'}</span>}
               </strong>
               <span>{formatMin(c.durationMin)}</span>
             </div>
             <div className="meta">
-              {formatCost(c.cost)} · safety {r.safetyScore}/100 · overall {Math.round(r.total)}
+              {formatCost(c.cost)} · <span className={`lvl ${safetyLevel(r.safetyScore).replace(' ', '-').toLowerCase()}`}>{safetyLevel(r.safetyScore)}</span> ({r.safetyScore}/100)
             </div>
             <RiskBars factors={r.factors} />
             {selectedId === r.id && (
@@ -159,6 +164,7 @@ export default function ResultsScreen({ result, origin, dest, selectedId, setSel
                   </li>
                 ))}
                 {c.notes.map((n, i) => <li key={`n${i}`} className="hint">{n}</li>)}
+                {c.source && <li className="hint">Source: {c.source}</li>}
               </ol>
             )}
           </button>
@@ -166,7 +172,19 @@ export default function ResultsScreen({ result, origin, dest, selectedId, setSel
       })}
 
       <div className="row-between section-row">
-        <h3 className="section">Agent reports &amp; data used</h3>
+        {unavailable.map((u) => (
+        <div key={u.mode} className="option unavailable">
+          <div className="row-between">
+            <strong>
+              {MODE_ICON[u.mode]} {MODE_NAME[u.mode]}
+            </strong>
+            <span className="hint">Not available</span>
+          </div>
+          <div className="hint">{u.reason}</div>
+        </div>
+      ))}
+
+      <h3 className="section">Agent reports &amp; data used</h3>
         <button className="link" onClick={() => setShowInfo(true)}>How agents get data</button>
       </div>
       {agents.map((a) => (

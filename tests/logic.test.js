@@ -246,17 +246,31 @@ test('crime footfall factor is lower by day', () => {
 // Worst case for the daytime rule: transit legs look risky in the data, rideshare looks spotless.
 const RISKY_TRANSIT = { tram: [70, 0, 20, 0], subway: [75, 0, 20, 0], walk: [90, 0, 30, 0], bike: [70, 0, 20, 0], rideshare: [0, 0, 0, 0] };
 
-test('10 AM sunny: public option (tram) even when rideshare scores safer', () => {
-  const agents = agentsFor(RISKY_TRANSIT, { sky: 'daylight', severity: 0, hour: 10 });
+test('10 AM sunny: tram (rated Safe) beats rideshare even though rideshare scores safer', () => {
+  const agents = agentsFor(
+    { tram: [40, 0, 10, 0], subway: [45, 0, 10, 0], walk: [80, 0, 20, 0], bike: [50, 0, 10, 0], rideshare: [0, 0, 0, 0] },
+    { sky: 'daylight', severity: 0, hour: 10 },
+  );
   const { ranking, policy } = rankCandidates(OPTIONS, agents, { safetyPriority: 0.95 }, { hour: 10 });
   assert.equal(policy.window, 'day');
   assert.equal(ranking[0].id, 'tram', ranking.map((r) => `${r.id}:${r.total}`).join(' '));
-  assert.equal(ranking.find((r) => r.id === 'rideshare').preferred, false);
+  assert.ok(ranking.find((r) => r.id === 'rideshare').safetyScore > ranking[0].safetyScore);
 });
 
-test('every daytime hour 6 AM–3 PM recommends a public option', () => {
+test('daytime, but no public option is rated Safe: every option competes on the factors', () => {
+  const agents = agentsFor(
+    { tram: [95, 0, 60, 0], subway: [95, 0, 60, 0], walk: [99, 0, 80, 0], bike: [95, 0, 60, 0], rideshare: [0, 0, 0, 0] },
+    { sky: 'daylight', severity: 0, hour: 10 },
+  );
+  const { ranking, policy } = rankCandidates(OPTIONS, agents, {}, { hour: 10 });
+  assert.match(policy.overrideReason, /No public option is rated Safe/);
+  assert.equal(ranking[0].id, 'rideshare');
+});
+
+test('every daytime hour 6 AM–3 PM recommends a public option when transit is rated Safe', () => {
+  const SAFE_TRANSIT = { tram: [35, 0, 15, 0], subway: [40, 0, 15, 0], walk: [70, 0, 25, 0], bike: [45, 0, 15, 0], rideshare: [0, 0, 0, 0] };
   for (let h = 6; h < 16; h++) {
-    const agents = agentsFor(RISKY_TRANSIT, { sky: h < 17 ? 'daylight' : 'dark', severity: 10, hour: h });
+    const agents = agentsFor(SAFE_TRANSIT, { sky: h < 17 ? 'daylight' : 'dark', severity: 10, hour: h });
     const { ranking } = rankCandidates(OPTIONS, agents, {}, { hour: h });
     assert.notEqual(ranking[0].mode, 'rideshare', `hour ${h}`);
   }

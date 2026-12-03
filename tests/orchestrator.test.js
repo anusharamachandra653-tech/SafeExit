@@ -11,6 +11,67 @@ let claudeMode = 'good';
 let lastPayload = null;
 let overpassFail = false;
 let overpassXml = false;
+let transitousDown = false;
+
+function encodePolyline(points, precision = 6) {
+  const f = 10 ** precision;
+  let out = '';
+  let pl = 0;
+  let pn = 0;
+  const enc = (v) => {
+    v = v < 0 ? ~(v << 1) : v << 1;
+    let s = '';
+    while (v >= 0x20) {
+      s += String.fromCharCode((0x20 | (v & 0x1f)) + 63);
+      v >>= 5;
+    }
+    return s + String.fromCharCode(v + 63);
+  };
+  for (const [la, lo] of points) {
+    const a = Math.round(la * f);
+    const b = Math.round(lo * f);
+    out += enc(a - pl) + enc(b - pn);
+    pl = a;
+    pn = b;
+  }
+  return out;
+}
+
+function transitousResponse(url) {
+  const q = new URL(url).searchParams;
+  const modes = q.get('transitModes') || '';
+  const t0 = new Date(q.get('time')).getTime();
+  const iso = (m) => new Date(t0 + m * 60000).toISOString();
+  const leg = (mode, from, to, startM, endM, extra = {}) => ({
+    mode,
+    from: { name: from.name, lat: from.lat, lon: from.lon },
+    to: { name: to.name, lat: to.lat, lon: to.lon },
+    startTime: iso(startM), endTime: iso(endM), scheduledStartTime: iso(startM), scheduledEndTime: iso(endM),
+    realTime: mode === 'SUBWAY', scheduled: true, duration: (endM - startM) * 60,
+    legGeometry: { points: encodePolyline([[from.lat, from.lon], [to.lat, to.lon]]), precision: 6, length: 2 },
+    ...extra,
+  });
+  const o = { name: 'START', lat: 40.7556, lon: -73.9557 };
+  const ri = { name: 'Roosevelt Island', lat: 40.7592, lon: -73.953 };
+  const lex = { name: 'Lexington Av/63 St', lat: 40.7646, lon: -73.9663 };
+  const d = { name: 'END', lat: 40.7596, lon: -73.9612 };
+  if (modes.includes('SUBWAY')) {
+    return json({ direct: [], itineraries: [{
+      id: 'it1', duration: 19 * 60, startTime: iso(2), endTime: iso(21), transfers: 0,
+      legs: [leg('WALK', o, ri, 2, 8), leg('SUBWAY', ri, lex, 11, 14, { routeShortName: 'F', headsign: 'Jamaica' }), leg('WALK', lex, d, 14, 21)],
+    }] });
+  }
+  return json({ direct: [], itineraries: [] }); // no tram / ferry itineraries in open data for this trip
+}
+
+const CITIBIKE_INFO = { data: { stations: [
+  { station_id: '1', name: 'Main St & Cornell Tech', lat: 40.7559, lon: -73.9552 },
+  { station_id: '2', name: 'E 59 St & 1 Ave', lat: 40.7600, lon: -73.9615 },
+] } };
+const CITIBIKE_STATUS = { last_updated: Math.floor(Date.now() / 1000), data: { stations: [
+  { station_id: '1', num_bikes_available: 6, num_ebikes_available: 2, num_docks_available: 10, is_renting: 1, is_returning: 1 },
+  { station_id: '2', num_bikes_available: 3, num_ebikes_available: 0, num_docks_available: 12, is_renting: 1, is_returning: 1 },
+] } };
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -61,6 +122,9 @@ globalThis.fetch = async (url, opts = {}) => {
   url = String(url);
   calls.push(url);
   if (url.includes('routing.openstreetmap.de')) return osrm(url);
+  if (url.includes('api.transitous.org')) return transitousDown ? json({ error: 'down' }, 503) : transitousResponse(url);
+  if (url.includes('station_information')) return json(CITIBIKE_INFO);
+  if (url.includes('station_status')) return json(CITIBIKE_STATUS);
   if (url.includes('overpass')) {
     if (overpassFail && decodeURIComponent(opts.body).includes('aerialway')) return json({ error: 'busy' }, 504);
     if (overpassXml) {
@@ -117,6 +181,7 @@ globalThis.fetch = async (url, opts = {}) => {
 
 const { orchestrate } = await import('../lib/orchestrator.js');
 const { clearOverpassCache } = await import('../lib/opendata.js');
+const { clearTransitousCache } = await import('../lib/transitous.js');
 const byMode = (r, id) => r.candidates.find((c) => c.id === id)?.mode;
 
 test('full pipeline with Claude orchestrator', async () => {
@@ -126,6 +191,19 @@ test('full pipeline with Claude orchestrator', async () => {
   assert.equal(r.decidedBy, 'claude');
   const modes = r.candidates.map((c) => c.mode);
   for (const m of ['walk', 'bike', 'rideshare', 'tram', 'subway']) assert.ok(modes.includes(m), `missing ${m}: ${modes}`);
+  // every one of the six modes is either an option or explained
+  for (const m of ['subway', 'tram', 'ferry', 'walk', 'bike', 'rideshare']) {
+    assert.ok(modes.includes(m) || r.unavailable.some((u) => u.mode === m && u.reason), `mode ${m} neither offered nor explained`);
+  }
+  const subway = r.candidates.find((c) => c.mode === 'subway');
+  assert.equal(subway.live, true, 'subway comes from the live timetable');
+  assert.match(subway.label, /F/);
+  assert.ok(subway.legs.some((l) => l.type === 'wait'), 'platform wait derived from real times');
+  const bike = r.candidates.find((c) => c.mode === 'bike');
+  assert.ok(bike.notes.some((n) => /Live: 6 bikes/.test(n)), 'live Citi Bike availability');
+  const tram = r.candidates.find((c) => c.mode === 'tram');
+  assert.equal(tram.estimated, true, 'tram falls back to the estimate when open data lacks it');
+  assert.ok(r.unavailable.find((u) => u.mode === 'ferry'));
   assert.equal(r.agents.length, 4);
   for (const a of r.agents) assert.notEqual(a.status, 'unavailable', `${a.id}: ${a.error}`);
   assert.equal(r.decision.recommendedId, r.ranking[0].id);
@@ -167,6 +245,35 @@ test('11 PM: rideshare is recommended', async () => {
   const r = await orchestrate({ origin: A, dest: B, when: elevenPm, profile: {} });
   assert.equal(r.policy.window, 'late-night');
   assert.equal(byMode(r, r.decision.recommendedId), 'rideshare');
+});
+
+test('Transitous down: subway and tram are estimated, ferry explained', async () => {
+  clearOverpassCache();
+  clearTransitousCache();
+  transitousDown = true;
+  const r = await orchestrate({ origin: A, dest: B, when: new Date('2026-12-04T15:00:00Z'), profile: {} });
+  transitousDown = false;
+  clearTransitousCache();
+  const modes = r.candidates.map((c) => c.mode);
+  assert.ok(modes.includes('subway') && modes.includes('tram'), modes.join(','));
+  assert.ok(r.candidates.filter((c) => c.mode === 'subway').every((c) => c.estimated));
+  assert.ok(r.notices.some((n) => /Live transit planner unavailable/.test(n)));
+});
+
+test('recommendation never leaves a higher safety score unexplained', async () => {
+  for (const when of [new Date('2026-12-04T15:00:00Z'), new Date('2026-12-04T04:00:00Z')]) {
+    for (const mode of ['good', 'bad']) {
+      claudeMode = mode;
+      const r = await orchestrate({ origin: A, dest: B, when, profile: {} });
+      const pick = r.ranking.find((x) => x.id === r.decision.recommendedId);
+      const safest = [...r.ranking].sort((x, y) => y.safetyScore - x.safetyScore)[0];
+      if (safest.safetyScore > pick.safetyScore) {
+        const label = r.candidates.find((c) => c.id === safest.id).label.split(' ')[0].toLowerCase();
+        assert.ok(r.decision.tradeoffs.some((t) => t.toLowerCase().includes(label)), `${mode}: ${JSON.stringify(r.decision.tradeoffs)}`);
+      }
+    }
+  }
+  claudeMode = 'good';
 });
 
 test('station lookup failure falls back to the built-in station table', async () => {

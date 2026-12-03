@@ -4,6 +4,17 @@
 
 const AGENTS = [
   {
+    name: 'Route builder (all 6 modes)',
+    sources: [
+      ['Transitous: official MTA subway & NYC Ferry timetables, live updates where published', 'https://transitous.org/sources/', 'Live'],
+      ['Citi Bike live station feed (bikes & docks right now)', 'https://gbfs.citibikenyc.com/gbfs/en/station_status.json', 'Updated every minute'],
+      ['OpenStreetMap routing (walking, cycling, driving)', 'https://www.openstreetmap.org/copyright', 'Community-maintained'],
+    ],
+    fetches: 'Real subway and ferry itineraries with departure times, the nearest Citi Bike dock that has bikes right now, and street routes for walking and driving.',
+    scores: 'Every mode is either offered or shown as not available with the reason (e.g. no ferry landing near the destination).',
+    limits: 'The Roosevelt Island Tram timetable is not published as open data, so its times are estimated. Rideshare prices are estimates (no live quote).',
+  },
+  {
     name: 'Weather Agent',
     sources: [
       ['Open-Meteo forecast', 'https://open-meteo.com', 'Hourly forecast, updated several times a day'],
