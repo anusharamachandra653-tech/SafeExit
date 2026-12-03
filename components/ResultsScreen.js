@@ -30,6 +30,7 @@ function RiskBars({ factors }) {
 export default function ResultsScreen({ result, origin, dest, selectedId, setSelectedId, onStart, onBack }) {
   const [openAgent, setOpenAgent] = useState(null);
   const [showInfo, setShowInfo] = useState(false);
+  const [showWhy, setShowWhy] = useState(false);
   const { decision, candidates, ranking, agents, conditions } = result;
   const byId = Object.fromEntries(candidates.map((c) => [c.id, c]));
   const rankById = Object.fromEntries(ranking.map((r) => [r.id, r]));
@@ -99,7 +100,51 @@ export default function ResultsScreen({ result, origin, dest, selectedId, setSel
         </div>
       </div>
 
-      <h3 className="section">All options</h3>
+      {result.warnings?.length > 0 && (
+        <div className="card subtle warn-box">
+          {result.warnings.map((w, i) => <p key={i} className="hint warn">⚠︎ {w}</p>)}
+        </div>
+      )}
+
+      <div className="row-between section-row">
+        <h3 className="section">All options</h3>
+        <button className="link" onClick={() => setShowWhy((v) => !v)}>{showWhy ? 'Hide score breakdown' : 'Why this ranking?'}</button>
+      </div>
+      {showWhy && conditions && (
+        <div className="card breakdown">
+          <p className="hint">
+            Score = {Math.round(conditions.effectiveSafetyPriority * 100)}% × safety + {Math.round((1 - conditions.effectiveSafetyPriority) * 100)}% × (55% time + 45% cost)
+            {' '}+ learned mode preference. Your baseline is {Math.round(conditions.baseSafetyPriority * 100)}% safety; conditions ({conditions.reasons.join(', ')}) moved it to{' '}
+            {Math.round(conditions.effectiveSafetyPriority * 100)}%. Risk under {conditions.comfortThreshold} counts as fully safe.
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>Option</th><th>Risk</th><th>Safety</th><th>Time</th><th>Cost</th><th>Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ranking.map((r) => (
+                <tr key={r.id} className={r.id === decision.recommendedId ? 'best' : ''}>
+                  <td>{MODE_ICON[byId[r.id].mode]} {r.minutes}m · ${r.cost.toFixed(0)}</td>
+                  <td>{r.safetyRisk ?? 'n/a'}</td>
+                  <td>{r.safetyUtility}</td>
+                  <td>{r.timeScore}</td>
+                  <td>{r.costScore}</td>
+                  <td>
+                    <strong>{Math.round(r.total)}</strong>
+                    {r.affinityBonus ? <span className="hint"> ({r.affinityBonus > 0 ? '+' : ''}{r.affinityBonus})</span> : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {result.decidedBy === 'claude' && decision.recommendedId !== ranking[0].id && (
+            <p className="hint warn">Claude picked a different option than the top score: {decision.deviationReason || 'no reason given'}</p>
+          )}
+          {result.decidedBy !== 'claude' && result.orchestratorError && <p className="hint">Orchestrator note: {result.orchestratorError}</p>}
+        </div>
+      )}
       {ranking.map((r) => {
         const c = byId[r.id];
         return (
@@ -179,11 +224,6 @@ export default function ResultsScreen({ result, origin, dest, selectedId, setSel
           )}
         </div>
       ))}
-      {result.warnings?.length > 0 && (
-        <div className="card subtle">
-          {result.warnings.map((w, i) => <p key={i} className="hint">{w}</p>)}
-        </div>
-      )}
       <p className="disclaimer">
         SafeExit compares options using public data. Crime figures are historical reports, not predictions; crowd levels are estimates. Use your own judgment and call 911 in an emergency.
       </p>

@@ -9,6 +9,7 @@ import { scoreRouteCrowd, timeBand } from '../lib/agents/crowd.js';
 import { rankCandidates, normalizeProfile, conditionsContext, effectiveSafetyPriority } from '../lib/scoring.js';
 import { applyFeedback, memoryNotes } from '../lib/learning.js';
 import { estimatePair, tramStatus, rideshareFare } from '../lib/routing.js';
+import { FOOTFALL_FACTOR, crimeTimeBand } from '../lib/agents/crime.js';
 import { extractJson } from '../lib/claude.js';
 
 const A = [40.7556, -73.9557];
@@ -188,6 +189,34 @@ test('dark but dry evening with low risks still favors transit', () => {
   assert.equal(ranking[0].id, 'tram', ranking.map((r) => `${r.id}:${r.total}`).join(' '));
 });
 
+test('busy daytime streets: moderate crime counts still do not push to rideshare', () => {
+  const agents = agentsFor(
+    { tram: [45, 0, 5, 0], subway: [50, 0, 5, 0], walk: [80, 0, 10, 0], bike: [40, 0, 5, 0], rideshare: [0, 0, 0, 0] },
+    { sky: 'daylight', severity: 0, hour: 16 },
+  );
+  const { ranking } = rankCandidates(OPTIONS, agents, {}, { hour: 16 });
+  assert.notEqual(ranking[0].id, 'rideshare', ranking.map((r) => `${r.id}:${r.total}`).join(' '));
+});
+
+test('5 PM in December (dark, dry) is not treated like 1 AM', () => {
+  const agents = agentsFor(
+    { tram: [30, 20, 15, 0], subway: [35, 20, 15, 0], walk: [70, 35, 30, 0], bike: [40, 30, 20, 0], rideshare: [1, 0, 1, 0] },
+    { sky: 'dark', severity: 0, hour: 17 },
+  );
+  const { ranking, conditions } = rankCandidates(OPTIONS, agents, {}, { hour: 17 });
+  assert.equal(conditions.label, 'benign');
+  assert.equal(ranking[0].id, 'tram', ranking.map((r) => `${r.id}:${r.total}`).join(' '));
+});
+
+test('late at night with real exposure on transit legs, a cautious rider gets rideshare', () => {
+  const agents = agentsFor(
+    { tram: [45, 35, 45, 0], subway: [50, 35, 50, 0], walk: [80, 50, 60, 0], bike: [55, 45, 50, 0], rideshare: [1, 0, 1, 0] },
+    { sky: 'dark', severity: 0, hour: 23 },
+  );
+  const { ranking } = rankCandidates(OPTIONS, agents, { safetyPriority: 0.95 }, { hour: 23 });
+  assert.equal(ranking[0].id, 'rideshare', ranking.map((r) => `${r.id}:${r.total}`).join(' '));
+});
+
 test('conditions context and priority mapping', () => {
   assert.equal(conditionsContext([], 14).value, 0);
   assert.equal(effectiveSafetyPriority(0.7, 0), 0.35);
@@ -206,4 +235,8 @@ test('feedback: unanswered trade-off does not move the balance; skipping the rec
   assert.ok(chosePricier.profile.safetyPriority > base.safetyPriority);
   assert.ok(chosePricier.profile.modeAffinity.rideshare > 0);
   assert.ok(chosePricier.profile.modeAffinity.tram < 0);
+});
+
+test('crime footfall factor is lower by day', () => {
+  assert.ok(FOOTFALL_FACTOR[crimeTimeBand(14)] < FOOTFALL_FACTOR[crimeTimeBand(1)]);
 });

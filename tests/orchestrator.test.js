@@ -9,6 +9,7 @@ const B = [40.7596, -73.9612];
 const calls = [];
 let claudeMode = 'good';
 let lastPayload = null;
+let overpassFail = false;
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -58,7 +59,10 @@ globalThis.fetch = async (url, opts = {}) => {
   url = String(url);
   calls.push(url);
   if (url.includes('routing.openstreetmap.de')) return osrm(url);
-  if (url.includes('overpass')) return overpassResponse(opts.body);
+  if (url.includes('overpass')) {
+    if (overpassFail && decodeURIComponent(opts.body).includes('aerialway')) return json({ error: 'busy' }, 504);
+    return overpassResponse(opts.body);
+  }
   if (url.includes('5uac-w243')) {
     return json(Array.from({ length: 40 }, (_, i) => ({
       cmplnt_fr_dt: '2026-09-1' + (i % 9) + 'T00:00:00.000',
@@ -135,6 +139,16 @@ test('far-off Claude override is rejected', async () => {
     assert.equal(r.decidedBy, 'rules');
     assert.match(r.orchestratorError, /override rejected/);
   } else assert.equal(r.decidedBy, 'claude');
+});
+
+test('station lookup failure falls back to the built-in station table', async () => {
+  claudeMode = 'good';
+  overpassFail = true;
+  const r = await orchestrate({ origin: A, dest: B, when: new Date(), profile: {} });
+  overpassFail = false;
+  const modes = r.candidates.map((c) => c.mode);
+  assert.ok(modes.includes('tram') && modes.includes('subway'), modes.join(','));
+  assert.ok(r.warnings.some((w) => /built-in station table/.test(w)));
 });
 
 test('invalid Claude output falls back to rules', async () => {

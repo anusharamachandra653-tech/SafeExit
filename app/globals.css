@@ -198,3 +198,10 @@ input:focus, textarea:focus { outline: 2px solid var(--mint); outline-offset: 1p
 .conditions.moderate { border-left-color: var(--warn); }
 .conditions.demanding { border-left-color: #7FA8FF; }
 .conditions span { color: var(--muted); }
+
+/* Score breakdown */
+.breakdown table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.breakdown th { text-align: left; color: var(--muted); font-weight: 500; padding: 4px 4px; border-bottom: 1px solid var(--line); }
+.breakdown td { padding: 6px 4px; border-bottom: 1px solid var(--line); }
+.breakdown tr.best td { color: var(--mint); }
+.warn-box { border-color: var(--warn); }
