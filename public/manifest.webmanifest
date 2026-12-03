@@ -1,0 +1,10 @@
+{
+  "name": "SafeExit",
+  "short_name": "SafeExit",
+  "description": "Multi-agent safe-route recommendations for New York City.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B1630",
+  "theme_color": "#0B1630",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

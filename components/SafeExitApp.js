@@ -1,0 +1,200 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import PlanScreen from './PlanScreen.js';
+import AnalyzingScreen from './AnalyzingScreen.js';
+import ResultsScreen from './ResultsScreen.js';
+import TrackingScreen from './TrackingScreen.js';
+import FeedbackScreen from './FeedbackScreen.js';
+import PrefsSheet from './PrefsSheet.js';
+import { streamRecommend, postJson } from '../lib/client/api.js';
+import { deviceId, loadProfile, saveProfile, resetProfile, loadLastPlaces, saveLastPlaces } from '../lib/client/storage.js';
+import { DEMO_TRIP } from '../lib/client/presets.js';
+import { DEFAULT_PROFILE, normalizeProfile } from '../lib/scoring.js';
+
+export default function SafeExitApp() {
+  const [screen, setScreen] = useState('plan');
+  const [origin, setOrigin] = useState(DEMO_TRIP.origin);
+  const [dest, setDest] = useState(DEMO_TRIP.dest);
+  const [departure, setDeparture] = useState(null); // datetime-local string or null (= now)
+  const [profile, setProfile] = useState(normalizeProfile(DEFAULT_PROFILE));
+  const [showPrefs, setShowPrefs] = useState(false);
+  const [progress, setProgress] = useState({});
+  const [result, setResult] = useState(null);
+  const [selectedId, setSelectedId] = useState(null);
+  const [trip, setTrip] = useState(null);
+  const [learned, setLearned] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const abortRef = useRef(null);
+
+  useEffect(() => {
+    setProfile(loadProfile());
+    const last = loadLastPlaces();
+    if (last?.origin && last?.dest) {
+      setOrigin(last.origin);
+      setDest(last.dest);
+    }
+  }, []);
+
+  async function plan(fromOverride) {
+    const from = fromOverride || origin;
+    if (!from || !dest) return;
+    if (fromOverride) setOrigin(fromOverride);
+    setError('');
+    setResult(null);
+    setProgress({ stage: 'routes', message: 'Starting…', agents: {}, candidates: [] });
+    setScreen('analyzing');
+    saveLastPlaces({ origin: from, dest });
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      const final = await streamRecommend(
+        {
+          origin: from,
+          dest,
+          // datetime-local is the phone's local time; convert to an absolute instant here.
+          departure: departure ? new Date(departure).toISOString() : null,
+          deviceId: deviceId(),
+          profile,
+        },
+        (ev) => {
+          setProgress((p) => {
+            if (ev.type === 'stage') return { ...p, stage: ev.stage, message: ev.message };
+            if (ev.type === 'routes') return { ...p, candidates: ev.candidates };
+            if (ev.type === 'agent-start') return { ...p, agents: { ...p.agents, [ev.id]: { done: false } } };
+            if (ev.type === 'agent-done')
+              return { ...p, agents: { ...p.agents, [ev.agent.id]: { done: true, status: ev.agent.status, summary: ev.agent.summary, ms: ev.agent.ms } } };
+            return p;
+          });
+        },
+        controller.signal,
+      );
+      setResult(final);
+      setSelectedId(final.decision.recommendedId);
+      setScreen('results');
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      setError(err.message || 'Something went wrong.');
+      setScreen('plan');
+    }
+  }
+
+  function startTrip(routeId) {
+    const route = result.candidates.find((c) => c.id === routeId);
+    setTrip({ route, startedAt: Date.now() });
+    setScreen('tracking');
+  }
+
+  async function submitFeedback(feedback) {
+    setBusy(true);
+    setError('');
+    const rank = result.ranking.find((r) => r.id === trip.route.id);
+    try {
+      const res = await postJson('/api/feedback', {
+        deviceId: deviceId(),
+        profile,
+        feedback,
+        trip: {
+          mode: trip.route.mode,
+          routeId: trip.route.id,
+          factors: rank?.factors || {},
+          timeBand: result.departure.band,
+          decidedBy: result.decidedBy,
+        },
+      });
+      setProfile(res.profile);
+      saveProfile(res.profile);
+      setLearned(res);
+    } catch (err) {
+      setError(`${err.message}. Your feedback was not saved.`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function backToPlan() {
+    setTrip(null);
+    setLearned(null);
+    setResult(null);
+    setScreen('plan');
+  }
+
+  return (
+    <main className="app">
+      {screen === 'plan' && (
+        <PlanScreen
+          origin={origin}
+          dest={dest}
+          setOrigin={setOrigin}
+          setDest={setDest}
+          departure={departure}
+          setDeparture={setDeparture}
+          profile={profile}
+          error={error}
+          onPlan={() => plan()}
+          onPrefs={() => setShowPrefs(true)}
+        />
+      )}
+      {screen === 'analyzing' && (
+        <AnalyzingScreen
+          progress={progress}
+          onCancel={() => {
+            abortRef.current?.abort();
+            setScreen('plan');
+          }}
+        />
+      )}
+      {screen === 'results' && result && (
+        <ResultsScreen
+          result={result}
+          origin={origin}
+          dest={dest}
+          selectedId={selectedId}
+          setSelectedId={setSelectedId}
+          onStart={startTrip}
+          onBack={() => setScreen('plan')}
+        />
+      )}
+      {screen === 'tracking' && trip && (
+        <TrackingScreen
+          route={trip.route}
+          origin={origin}
+          dest={dest}
+          onArrive={() => setScreen('feedback')}
+          onEnd={() => setScreen('feedback')}
+          onReplan={(here) => plan(here)}
+        />
+      )}
+      {screen === 'feedback' && trip && (
+        <FeedbackScreen
+          route={trip.route}
+          recommendedId={result?.decision.recommendedId}
+          busy={busy}
+          error={error}
+          learned={learned}
+          onSubmit={submitFeedback}
+          onSkip={backToPlan}
+          onDone={backToPlan}
+        />
+      )}
+      {showPrefs && (
+        <PrefsSheet
+          profile={profile}
+          onClose={() => setShowPrefs(false)}
+          onReset={() => {
+            const r = resetProfile();
+            setProfile(r);
+            return r;
+          }}
+          onSave={(p) => {
+            const n = normalizeProfile(p);
+            setProfile(n);
+            saveProfile(n);
+            setShowPrefs(false);
+          }}
+        />
+      )}
+    </main>
+  );
+}

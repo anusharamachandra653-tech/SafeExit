@@ -1,0 +1,104 @@
+# SafeExit v2: multi-agent safe-route recommendations for NYC
+
+Enter any start and destination in New York City. Four specialist agents check live and public data, a Claude orchestrator picks the best option and explains the trade-offs, you get live tracking on an OpenStreetMap map, and feedback after the trip teaches the system your preferences.
+
+Demo trip built in: **Cornell Tech → Trader Joe's, 405 E 59th St** (one tap on the home screen).
+
+---
+
+## 1. Deploy to Vercel (about 10 minutes)
+
+1. **Put the code on GitHub.** Unzip, then:
+   ```bash
+   cd safeexit
+   git init && git add . && git commit -m "SafeExit v2"
+   ```
+   Create an empty repo on GitHub and push to it.
+2. **Import it in Vercel.** vercel.com → Add New → Project → pick the repo. Vercel detects Next.js; keep the defaults.
+3. **Add environment variables** (Project → Settings → Environment Variables). Use `.env.example` as the reference:
+   | Variable | Required? | Value |
+   |---|---|---|
+   | `ANTHROPIC_API_KEY` | Yes, for AI | From console.anthropic.com (set a monthly spend limit there) |
+   | `CONTACT_USER_AGENT` | Yes | e.g. `SafeExit student prototype (netid@cornell.edu)`. OpenStreetMap and the National Weather Service require a contact. |
+   | `NYC_OPEN_DATA_APP_TOKEN` | Recommended | Free: data.cityofnewyork.us → sign in → Developer settings → Create app token |
+   | `ORCHESTRATOR_MODEL` / `AGENT_MODEL` | Optional | Defaults `claude-sonnet-5-5` / `claude-haiku-5-5` |
+4. **Add storage for learning** (recommended): Project → Storage → Marketplace → **Upstash for Redis** → connect it to the project. It sets `KV_REST_API_URL` and `KV_REST_API_TOKEN` automatically. Without it, feedback still works but resets when Vercel restarts the server.
+5. **Deploy**, or redeploy after adding variables, since variables apply only to new deployments.
+6. **Check it:** open `https://<your-app>.vercel.app/api/health?ping=1`. Every source should say `"ok": true`, including Claude.
+
+**On your phone:** open the URL in Safari → Share → *Add to Home Screen*. It launches full-screen like an app. Location access works because Vercel serves HTTPS.
+
+### Run locally first (optional)
+```bash
+npm install
+cp .env.example .env.local   # fill in the key
+npm run dev                  # http://localhost:3000
+npm test                     # 12 logic + end-to-end tests (no network needed)
+```
+
+---
+
+## 2. How it works
+
+```
+Phone (Next.js PWA) ──POST /api/recommend──►  Orchestrator (Vercel function, streams progress)
+                                               │
+                     1. Route builder ─────────┤  OSRM walk / bike / car routes (OpenStreetMap)
+                                               │  Subway + tram stations from OpenStreetMap → estimated transit options
+                     2. Specialist agents (in parallel)
+                        ├─ Weather Agent   Open-Meteo forecast for departure hour + NWS active alerts
+                        ├─ Crime Agent     NYPD complaints (NYC Open Data) within 120 m of each exposed segment
+                        ├─ Lighting Agent  sun position + OpenStreetMap `lit` tags + 311 street-light outage reports
+                        └─ Crowd Agent     open businesses near the path (OSM, by time of day) + station ridership curve
+                        Each returns a 0–100 risk per route + findings; a small Claude model writes its summary.
+                     3. Baseline ranking   your weights × agent risks, balanced against time & cost, budget = hard limit
+                     4. Claude Orchestrator  reads all reports, your preferences and recent trip feedback,
+                                             picks the option, explains why + trade-offs (validated; falls back to rules)
+Phone ──every 2 min──► /api/track   re-checks weather, alerts, darkness, nearby incidents & light outages at your position
+Phone ──after trip──► /api/feedback updates your factor weights and safety/speed balance; stored in Redis
+```
+
+**Agentic design choices worth explaining to judges**
+- The specialists compute their risk scores **in code from real data** and use the LLM only to explain. The model can't make up a crime statistic.
+- The orchestrator **must choose from the scored options**. Its output is validated: an unknown id, or an over-budget pick, is rejected and the rule-based decision is used, with the UI saying so.
+- **Learning** means preference learning, not model training. Every trip moves the rider's weights (e.g. "lighting matters more to me") and the safety/speed balance. The orchestrator also reads the last 5 trip notes and community averages, so it can say things like "you rated the tram 4/5 last time".
+- Every agent report shows its **status** (Live / Estimated / Partial / Unavailable), sources, and how long it took.
+
+## 3. Honest limitations (say these in the demo)
+| Area | Reality |
+|---|---|
+| Crime | NYPD data is **historical** and published quarterly. It shows reported incidents near a path at a similar hour, not live danger. Reporting differs by neighborhood. |
+| Crowd | **Estimated.** There's no free live crowd feed; it uses open businesses + a typical subway ridership curve. |
+| Transit | Stations and walking legs are real; **ride and wait times are modeled**, not the live MTA schedule. Line matching uses OpenStreetMap tags. |
+| Rideshare | Drive time is OSRM free-flow (no live traffic); fare is a modeled range. **No booking.** Lyft integration is future work. |
+| Tracking | Browser GPS works **while the page is open** (the app keeps the screen awake). Background tracking needs a native app. |
+| Coverage | NYC only (the data sources are NYC datasets). |
+| Free services | OSRM, Nominatim and Overpass are free community servers with rate limits: fine for a demo, not for production traffic. |
+
+## 4. Demo video script (about 3 minutes)
+1. **Home:** tap the *Demo trip* card (Cornell Tech → Trader Joe's). Mention you can type any NYC address or use GPS.
+2. Optional: **Leave at… 11:30 PM** to show night behavior (lighting and isolation start to matter).
+3. **Find my safest option:** narrate the Analyzing screen. Each agent turns green with its timing and status, then the orchestrator runs.
+4. **Results:** read the headline and why. Point at the risk bars per option. Tap a different option to see its legs on the map (dashed = estimated). Open the **Crime Agent** report to show the sources and the caveat.
+5. **Preferences:** set a budget of $5. The rideshare is now marked over budget and drops. Then reset the budget.
+6. **Start trip:** show Live GPS (walk a few steps outside if you're filming there), or switch to **Simulate 20×** for a laptop video. Show the check-in advisories, *Share ETA* and the 911 button.
+7. **Arrive → feedback:** rate 2/5, pick *Lighting*, choose *Should have been safer*. Show **What SafeExit learned** (weights moved).
+8. **Plan the same trip again:** the balance has shifted, and the orchestrator's reasoning can now cite your feedback.
+
+## 5. Project layout
+```
+app/api/recommend   streaming orchestrator endpoint
+app/api/track       live-trip check-ins
+app/api/feedback    learning + storage
+app/api/geocode     NYC address search (Nominatim)
+app/api/health      config + source checks (?ping=1)
+lib/agents/         weather, crime, lighting, crowd (+ shared helpers)
+lib/orchestrator.js Claude orchestration + rule fallback
+lib/routing.js      OSRM + transit estimation
+lib/scoring.js      transparent ranking
+lib/learning.js     feedback → preference updates
+components/         phone UI screens + Leaflet map
+tests/              node --test (logic + mocked end-to-end)
+```
+
+Data © OpenStreetMap contributors (ODbL); NYC Open Data; Open-Meteo (CC BY 4.0); National Weather Service.

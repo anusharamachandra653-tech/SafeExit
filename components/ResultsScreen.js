@@ -1,0 +1,168 @@
+'use client';
+
+import { useState } from 'react';
+import MapView from './MapView.js';
+import { FACTOR_LABEL, MODE_ICON, formatCost, formatMin } from '../lib/client/presets.js';
+
+const STATUS_TEXT = { live: 'Live', estimated: 'Estimated', partial: 'Partial', unavailable: 'Unavailable' };
+
+function RiskBars({ factors }) {
+  return (
+    <div className="risk-bars">
+      {Object.entries(FACTOR_LABEL).map(([k, label]) => {
+        const v = factors?.[k];
+        return (
+          <div key={k} className="risk">
+            <span>{label}</span>
+            <div className="bar">
+              <div className={`fill ${v == null ? 'na' : v < 25 ? 'low' : v < 55 ? 'mid' : 'high'}`} style={{ width: `${v == null ? 100 : Math.max(4, v)}%` }} />
+            </div>
+            <em>{v == null ? 'n/a' : v}</em>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export default function ResultsScreen({ result, origin, dest, selectedId, setSelectedId, onStart, onBack }) {
+  const [openAgent, setOpenAgent] = useState(null);
+  const { decision, candidates, ranking, agents } = result;
+  const byId = Object.fromEntries(candidates.map((c) => [c.id, c]));
+  const rankById = Object.fromEntries(ranking.map((r) => [r.id, r]));
+  const rec = byId[decision.recommendedId];
+  const selected = byId[selectedId] || rec;
+
+  return (
+    <div className="screen">
+      <header className="top">
+        <button className="back" onClick={onBack}>‹</button>
+        <div className="grow">
+          <div className="brand small">{origin.name} → {dest.name}</div>
+          <div className="sub">Departure {result.departure.label} · {result.departure.band}</div>
+        </div>
+      </header>
+
+      <MapView
+        routes={candidates}
+        selectedId={selected.id}
+        onSelect={setSelectedId}
+        fitKey={result.departure.iso}
+        markers={[
+          { lat: origin.lat, lon: origin.lon, label: 'Start', color: '#5EE6B8' },
+          { lat: dest.lat, lon: dest.lon, label: 'Destination', color: '#FF8FB1' },
+        ]}
+      />
+
+      <div className="card rec">
+        <div className="rec-top">
+          <span className="badge">Recommended</span>
+          <span className={`conf ${decision.confidence}`}>{decision.confidence} confidence</span>
+        </div>
+        <h2>
+          {MODE_ICON[rec.mode]} {decision.headline || rec.label}
+        </h2>
+        <div className="meta">
+          {rec.label} · {formatMin(rec.durationMin)} · {formatCost(rec.cost)} · safety {rankById[rec.id]?.safetyScore}/100
+        </div>
+        <ul className="why">
+          {decision.why.map((w, i) => <li key={i}>{w}</li>)}
+        </ul>
+        {decision.tradeoffs.length > 0 && (
+          <div className="tradeoffs">
+            <strong>Trade-off</strong>
+            {decision.tradeoffs.map((t, i) => <p key={i}>{t}</p>)}
+          </div>
+        )}
+        {decision.watchOuts.length > 0 && (
+          <div className="watch">
+            {decision.watchOuts.map((t, i) => <p key={i}>⚠︎ {t}</p>)}
+          </div>
+        )}
+        {decision.deviationReason && <p className="hint">Orchestrator overrode the baseline score: {decision.deviationReason}</p>}
+        <div className="decided">
+          {result.decidedBy === 'claude' ? `Decided by Claude orchestrator (${result.model})` : `Rule-based decision: ${result.orchestratorError || 'Claude unavailable'}`}
+        </div>
+      </div>
+
+      <h3 className="section">All options</h3>
+      {ranking.map((r) => {
+        const c = byId[r.id];
+        return (
+          <button key={r.id} className={`option ${selectedId === r.id ? 'sel' : ''}`} onClick={() => setSelectedId(r.id)}>
+            <div className="row-between">
+              <strong>
+                {MODE_ICON[c.mode]} {c.label}
+                {r.id === decision.recommendedId && <span className="mini-badge">Best</span>}
+                {r.overBudget && <span className="mini-badge warn">Over budget</span>}
+              </strong>
+              <span>{formatMin(c.durationMin)}</span>
+            </div>
+            <div className="meta">
+              {formatCost(c.cost)} · safety {r.safetyScore}/100 · overall {Math.round(r.total)}
+            </div>
+            <RiskBars factors={r.factors} />
+            {selectedId === r.id && (
+              <ol className="legs">
+                {c.legs.map((l, i) => (
+                  <li key={i}>
+                    {l.label} · {formatMin(l.durationMin)}
+                    {l.approximate ? ' (estimated)' : ''}
+                  </li>
+                ))}
+                {c.notes.map((n, i) => <li key={`n${i}`} className="hint">{n}</li>)}
+              </ol>
+            )}
+          </button>
+        );
+      })}
+
+      <h3 className="section">Agent reports</h3>
+      {agents.map((a) => (
+        <div key={a.id} className="card agent-card">
+          <button className="row-between plain" onClick={() => setOpenAgent(openAgent === a.id ? null : a.id)}>
+            <strong>{a.name}</strong>
+            <span>
+              <span className={`pill ${a.status}`}>{STATUS_TEXT[a.status] || a.status}</span> {openAgent === a.id ? '▴' : '▾'}
+            </span>
+          </button>
+          <p>{a.summary}</p>
+          {openAgent === a.id && (
+            <div className="agent-detail">
+              <div className="hint">For {selected.label}:</div>
+              <ul>
+                {(a.perRoute?.[selected.id]?.findings || []).map((f, i) => <li key={i}>{f}</li>)}
+              </ul>
+              {a.caveat && <p className="hint">Note: {a.caveat}</p>}
+              {a.error && <p className="hint warn">Error: {a.error}</p>}
+              <div className="sources">
+                {a.sources.map((s, i) => (
+                  <a key={i} href={s.url} target="_blank" rel="noreferrer" className={s.ok ? '' : 'bad'}>
+                    {s.ok ? '✓' : '✕'} {s.name}
+                  </a>
+                ))}
+              </div>
+              <div className="hint">
+                {a.summaryBy === 'claude' ? 'Summary written by Claude from the data above.' : 'Summary from template.'} {a.ms != null && `${(a.ms / 1000).toFixed(1)}s`}
+              </div>
+            </div>
+          )}
+        </div>
+      ))}
+      {result.warnings?.length > 0 && (
+        <div className="card subtle">
+          {result.warnings.map((w, i) => <p key={i} className="hint">{w}</p>)}
+        </div>
+      )}
+      <p className="disclaimer">
+        SafeExit compares options using public data. Crime figures are historical reports, not predictions; crowd levels are estimates. Use your own judgment and call 911 in an emergency.
+      </p>
+
+      <div className="bottom-bar">
+        <button className="primary" onClick={() => onStart(selected.id)}>
+          Start trip: {selected.label}
+        </button>
+      </div>
+    </div>
+  );
+}
