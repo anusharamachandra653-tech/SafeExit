@@ -87,7 +87,7 @@ function toLocalInput(d) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export default function PlanScreen({ origin, dest, setOrigin, setDest, departure, setDeparture, onPlan, onPrefs, onInfo, profile, error }) {
+export default function PlanScreen({ origin, dest, setOrigin, setDest, departure, setDeparture, onPlan, onPrefs, onInfo, profile, error, user }) {
   const [custom, setCustom] = useState(Boolean(departure));
   const ready = origin && dest;
 
@@ -96,7 +96,7 @@ export default function PlanScreen({ origin, dest, setOrigin, setDest, departure
       <header className="top">
         <div>
           <div className="brand">SafeExit</div>
-          <div className="sub">Safest sensible way across NYC</div>
+          <div className="sub">{user?.name ? `Hi ${user.name.split(' ')[0]}, where to?` : 'Safest sensible way across NYC'}</div>
         </div>
         <div className="chips">
           <button className="chip" onClick={onInfo}>Data</button>

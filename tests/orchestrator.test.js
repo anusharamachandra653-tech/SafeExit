@@ -41,8 +41,9 @@ function overpassResponse(body) {
   const q = decodeURIComponent(body);
   if (q.includes('aerialway')) {
     return json({ elements: [
-      { type: 'node', id: 1, lat: 40.7573, lon: -73.9536, tags: { aerialway: 'station', name: 'Roosevelt Island Tramway' } },
-      { type: 'node', id: 2, lat: 40.7613, lon: -73.9645, tags: { aerialway: 'station', name: 'Manhattan Tramway' } },
+      { type: 'way', id: 1, center: { lat: 40.7573, lon: -73.9536 }, tags: { aerialway: 'station', name: 'Roosevelt Island Tramway' } },
+      { type: 'node', id: 2, lat: 40.7613, lon: -73.9645, tags: { aerialway: 'station', name: 'Roosevelt Island Tramway' } },
+      { type: 'node', id: 6, lat: 40.7578, lon: -73.9502, tags: { amenity: 'ferry_terminal', name: 'Roosevelt Island' } },
       { type: 'node', id: 3, lat: 40.759, lon: -73.953, tags: { railway: 'station', station: 'subway', name: 'Roosevelt Island', route_ref: 'F' } },
       { type: 'node', id: 4, lat: 40.7644, lon: -73.9661, tags: { railway: 'station', station: 'subway', name: 'Lexington Av/63 St', route_ref: 'F;Q' } },
       { type: 'node', id: 5, lat: 40.7626, lon: -73.9675, tags: { railway: 'station', station: 'subway', name: 'Lexington Av/59 St', route_ref: 'N;R;W;4;5;6' } },

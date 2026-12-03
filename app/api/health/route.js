@@ -4,6 +4,7 @@ import { config } from '../../../lib/config.js';
 import { fetchWithTimeout } from '../../../lib/http.js';
 import { storeKind } from '../../../lib/store.js';
 import { claude, claudeAvailable } from '../../../lib/claude.js';
+import { authConfigured, sessionUser } from '../../../lib/auth.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -19,7 +20,8 @@ const CHECKS = [
 ];
 
 export async function GET(req) {
-  const ping = new URL(req.url).searchParams.get('ping') === '1';
+  // Pinging calls every external service (and Claude), so it requires a logged-in user.
+  const ping = new URL(req.url).searchParams.get('ping') === '1' && Boolean(sessionUser(req));
   const out = {
     claudeKey: claudeAvailable(),
     orchestratorModel: config.orchestratorModel,
@@ -27,6 +29,7 @@ export async function GET(req) {
     agentSummaries: config.agentSummaries,
     openDataToken: Boolean(config.openDataToken),
     storage: storeKind(),
+    authSecret: authConfigured(),
   };
   if (ping) {
     out.sources = await Promise.all(

@@ -1,6 +1,7 @@
 import { config, NYC_BOUNDS } from '../../../lib/config.js';
 import { fetchJson } from '../../../lib/http.js';
 import { rateLimited, clientKey } from '../../../lib/validate.js';
+import { requireUser } from '../../../lib/auth.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -9,6 +10,8 @@ const cache = new Map();
 
 // Address search via Nominatim (OpenStreetMap), limited to NYC.
 export async function GET(req) {
+  const auth = requireUser(req);
+  if (auth.response) return auth.response;
   const q = (new URL(req.url).searchParams.get('q') || '').trim().slice(0, 120);
   if (q.length < 3) return Response.json({ results: [] });
   if (cache.has(q)) return Response.json({ results: cache.get(q) });

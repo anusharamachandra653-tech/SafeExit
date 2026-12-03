@@ -82,7 +82,7 @@ export default function DataInfoSheet({ onClose }) {
         <div className="card subtle info-block">
           <strong>Time-of-day policy</strong>
           <p className="hint">
-            6 AM–4 PM: public options first (tram, subway, walk, bike). The agents choose the best one; rideshare only competes in severe weather or when no public option exists.
+            6 AM–4 PM: public options first (tram, subway, ferry, walk, bike). The agents choose the best one; rideshare only competes in severe weather or when no public option exists.
             4–10 PM: the data decides. 10 PM–6 AM: door-to-door rideshare first, unless it is over your budget or switched off. The active rule is shown at the top of every result.
           </p>
         </div>

@@ -58,26 +58,6 @@ export default function ResultsScreen({ result, origin, dest, selectedId, setSel
         ]}
       />
 
-      {policy && policy.window !== 'none' && (
-        <div className={`policy ${policy.window}`}>
-          <strong>
-            {policy.window === 'day' ? '🚡 ' : policy.window === 'late-night' ? '🚗 ' : '⚖︎ '}
-            {policy.label}
-          </strong>
-          {policy.overrideReason && <span>{policy.overrideReason}</span>}
-        </div>
-      )}
-      {conditions && (
-        <div className={`conditions ${conditions.label}`}>
-          <strong>
-            {conditions.label === 'benign' ? '☀︎ Easy conditions' : conditions.label === 'moderate' ? '◐ Mixed conditions' : '☾ Demanding conditions'}
-          </strong>
-          <span>
-            {conditions.reasons.join(' · ')} → weighing {Math.round(conditions.effectiveSafetyPriority * 100)}% safety, {Math.round((1 - conditions.effectiveSafetyPriority) * 100)}% cost &amp; speed
-          </span>
-        </div>
-      )}
-
       <div className="card rec">
         <div className="rec-top">
           <span className="badge">Recommended</span>
@@ -122,14 +102,7 @@ export default function ResultsScreen({ result, origin, dest, selectedId, setSel
       </div>
       {showWhy && conditions && (
         <div className="card breakdown">
-          <p className="hint">
-            Order: within budget → allowed by the time-of-day policy ({policy?.label || 'none'}) → highest score.
-          </p>
-          <p className="hint">
-            Score = {Math.round(conditions.effectiveSafetyPriority * 100)}% × safety + {Math.round((1 - conditions.effectiveSafetyPriority) * 100)}% × (55% time + 45% cost)
-            {' '}+ learned mode preference. Your baseline is {Math.round(conditions.baseSafetyPriority * 100)}% safety; conditions ({conditions.reasons.join(', ')}) moved it to{' '}
-            {Math.round(conditions.effectiveSafetyPriority * 100)}%. Risk under {conditions.comfortThreshold} counts as fully safe.
-          </p>
+          <p className="hint">Each option is scored on safety (crime, lighting, crowd and weather agents), travel time and cost.</p>
           <table>
             <thead>
               <tr>

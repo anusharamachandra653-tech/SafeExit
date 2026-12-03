@@ -53,13 +53,6 @@ export default function AnalyzingScreen({ progress, onCancel }) {
           <div>
             <div className="agent-name">Orchestrator Agent</div>
             <div className="hint">Weighs every report against your preferences and past feedback</div>
-            {policy && policy.window !== 'none' && <div className="hint">Policy: {policy.label}{policy.overrideReason ? `. ${policy.overrideReason}` : ''}</div>}
-            {conditions && (
-              <div className="hint">
-                Conditions: {conditions.label} ({conditions.reasons.join(', ')}) → {Math.round(conditions.effectiveSafetyPriority * 100)}% safety /{' '}
-                {Math.round((1 - conditions.effectiveSafetyPriority) * 100)}% cost &amp; speed
-              </div>
-            )}
           </div>
         </div>
       </div>

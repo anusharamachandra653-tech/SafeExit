@@ -1,6 +1,6 @@
 # SafeExit v2: multi-agent safe-route recommendations for NYC
 
-Enter any start and destination in New York City. Four specialist agents check live and public data, a Claude orchestrator picks the best option and explains the trade-offs, you get live tracking on an OpenStreetMap map, and feedback after the trip teaches the system your preferences.
+Users create an account (email + password), then enter any start and destination in New York City. Modes compared: subway, tram, ferry, walking, bike share and rideshare (Uber/Lyft). Four specialist agents check live and public data, a Claude orchestrator picks the best option and explains the trade-offs, you get live tracking on an OpenStreetMap map, and feedback after the trip teaches the system your preferences.
 
 Demo trip built in: **Cornell Tech → Trader Joe's, 405 E 59th St** (one tap on the home screen).
 
@@ -18,11 +18,12 @@ Demo trip built in: **Cornell Tech → Trader Joe's, 405 E 59th St** (one tap on
 3. **Add environment variables** (Project → Settings → Environment Variables). Use `.env.example` as the reference:
    | Variable | Required? | Value |
    |---|---|---|
+   | `AUTH_SECRET` | **Yes** | Any long random string; signs login sessions. Generate: `openssl rand -hex 32` |
    | `ANTHROPIC_API_KEY` | Yes, for AI | From console.anthropic.com (set a monthly spend limit there) |
    | `CONTACT_USER_AGENT` | Yes | e.g. `SafeExit student prototype (netid@cornell.edu)`. OpenStreetMap and the National Weather Service require a contact. |
    | `NYC_OPEN_DATA_APP_TOKEN` | Recommended | Free: data.cityofnewyork.us → sign in → Developer settings → Create app token |
    | `ORCHESTRATOR_MODEL` / `AGENT_MODEL` | Optional | Defaults `claude-sonnet-5-5` / `claude-haiku-5-5` |
-4. **Add storage for learning** (recommended): Project → Storage → Marketplace → **Upstash for Redis** → connect it to the project. It sets `KV_REST_API_URL` and `KV_REST_API_TOKEN` automatically. Without it, feedback still works but resets when Vercel restarts the server.
+4. **Add storage (required for accounts):** Project → Storage → Marketplace → **Upstash for Redis** → connect it to the project. It sets `KV_REST_API_URL` and `KV_REST_API_TOKEN` automatically. User accounts, preferences and feedback live there. Without it, sign-up shows an error telling you to add it.
 5. **Deploy**, or redeploy after adding variables, since variables apply only to new deployments.
 6. **Check it:** open `https://<your-app>.vercel.app/api/health?ping=1`. Every source should say `"ok": true`, including Claude.
 
@@ -64,10 +65,16 @@ Phone ──after trip──► /api/feedback updates your factor weights and sa
 - **Learning** means preference learning, not model training. Every trip moves the rider's weights (e.g. "lighting matters more to me") and the safety/speed balance. The orchestrator also reads the last 5 trip notes and community averages, so it can say things like "you rated the tram 4/5 last time".
 - Every agent report shows its **status** (Live / Estimated / Partial / Unavailable), sources, and how long it took.
 
+## Accounts
+- Sign up / log in with email + password (hashed with scrypt; never stored in plain text).
+- Sessions are signed, HTTP-only cookies valid for 30 days.
+- Every API that costs money (Claude, data lookups) requires a logged-in user.
+- Preferences and learning are saved per account, so they follow the user across devices.
+
 ## 3. Time-of-day policy (lib/policy.js)
 | Window | Rule | Exceptions |
 |---|---|---|
-| 6 AM–4 PM | Public options first (tram, subway, walk, bike); agents pick which | Severe weather alert / very bad weather, or no public option → all options compete |
+| 6 AM–4 PM | Public options first (tram, subway, ferry, walk, bike); agents pick which | Severe weather alert / very bad weather, or no public option → all options compete |
 | 4–10 PM | The condition-aware score decides | — |
 | 10 PM–6 AM | Door-to-door rideshare first | Rideshare over budget or switched off → safest public option |
 

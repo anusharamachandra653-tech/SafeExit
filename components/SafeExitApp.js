@@ -8,12 +8,14 @@ import TrackingScreen from './TrackingScreen.js';
 import FeedbackScreen from './FeedbackScreen.js';
 import PrefsSheet from './PrefsSheet.js';
 import DataInfoSheet from './DataInfoSheet.js';
+import AuthScreen from './AuthScreen.js';
 import { streamRecommend, postJson } from '../lib/client/api.js';
 import { deviceId, loadProfile, saveProfile, resetProfile, loadLastPlaces, saveLastPlaces } from '../lib/client/storage.js';
 import { DEMO_TRIP } from '../lib/client/presets.js';
 import { DEFAULT_PROFILE, normalizeProfile } from '../lib/scoring.js';
 
 export default function SafeExitApp() {
+  const [user, setUser] = useState(undefined); // undefined = checking, null = logged out
   const [screen, setScreen] = useState('plan');
   const [origin, setOrigin] = useState(DEMO_TRIP.origin);
   const [dest, setDest] = useState(DEMO_TRIP.dest);
@@ -37,7 +39,44 @@ export default function SafeExitApp() {
       setOrigin(last.origin);
       setDest(last.dest);
     }
+    loadSession();
   }, []);
+
+  async function loadSession() {
+    try {
+      const res = await fetch('/api/auth/me', { cache: 'no-store' });
+      if (!res.ok) return setUser(null);
+      const data = await res.json();
+      setUser(data.user);
+      // The account's saved preferences win over whatever this device had.
+      if (data.profile) {
+        const p = normalizeProfile(data.profile);
+        setProfile(p);
+        saveProfile(p);
+      }
+    } catch {
+      setUser(null);
+    }
+  }
+
+  async function logout() {
+    await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    resetProfile();
+    setShowPrefs(false);
+    setResult(null);
+    setTrip(null);
+    setScreen('plan');
+    setUser(null);
+  }
+
+  // Any 401 from the server means the session expired: show the login screen.
+  function handleAuthError(err) {
+    if (/log in/i.test(err?.message || '')) {
+      setUser(null);
+      return true;
+    }
+    return false;
+  }
 
   async function plan(fromOverride) {
     const from = fromOverride || origin;
@@ -84,6 +123,7 @@ export default function SafeExitApp() {
       setScreen('results');
     } catch (err) {
       if (err.name === 'AbortError') return;
+      if (handleAuthError(err)) return;
       setError(err.message || 'Something went wrong.');
       setScreen('plan');
     }
@@ -121,6 +161,7 @@ export default function SafeExitApp() {
       saveProfile(res.profile);
       setLearned(res);
     } catch (err) {
+      if (handleAuthError(err)) return;
       setError(`${err.message}. Your feedback was not saved.`);
     } finally {
       setBusy(false);
@@ -132,6 +173,24 @@ export default function SafeExitApp() {
     setLearned(null);
     setResult(null);
     setScreen('plan');
+  }
+
+  if (user === undefined) {
+    return (
+      <main className="app">
+        <div className="screen center-screen">
+          <div className="brand">SafeExit</div>
+          <div className="hint">Loading…</div>
+        </div>
+      </main>
+    );
+  }
+  if (user === null) {
+    return (
+      <main className="app">
+        <AuthScreen onAuthed={() => loadSession()} />
+      </main>
+    );
   }
 
   return (
@@ -149,6 +208,7 @@ export default function SafeExitApp() {
           onPlan={() => plan()}
           onPrefs={() => setShowPrefs(true)}
           onInfo={() => setShowInfo(true)}
+          user={user}
         />
       )}
       {screen === 'analyzing' && (
@@ -197,16 +257,20 @@ export default function SafeExitApp() {
       {showPrefs && (
         <PrefsSheet
           profile={profile}
+          user={user}
+          onLogout={logout}
           onClose={() => setShowPrefs(false)}
           onReset={() => {
             const r = resetProfile();
             setProfile(r);
+            postJson('/api/profile', { profile: r }).catch(() => {});
             return r;
           }}
           onSave={(p) => {
             const n = normalizeProfile(p);
             setProfile(n);
             saveProfile(n);
+            postJson('/api/profile', { profile: n }).catch(() => {});
             setShowPrefs(false);
           }}
         />

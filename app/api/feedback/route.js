@@ -1,6 +1,7 @@
 import { applyFeedback } from '../../../lib/learning.js';
 import { getCommunity, getHistory, getProfile, saveFeedback, saveProfile, storeKind } from '../../../lib/store.js';
-import { rateLimited, clientKey } from '../../../lib/validate.js';
+import { rateLimited } from '../../../lib/validate.js';
+import { requireUser } from '../../../lib/auth.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -9,7 +10,9 @@ const TRADEOFFS = ['right', 'too_slow', 'too_expensive', 'felt_unsafe'];
 const MATTERED = ['crime', 'lighting', 'crowd', 'weather', 'speed', 'cost'];
 
 export async function POST(req) {
-  if (rateLimited(`fb:${clientKey(req)}`, 20)) return Response.json({ error: 'Slow down' }, { status: 429 });
+  const auth = requireUser(req);
+  if (auth.response) return auth.response;
+  if (rateLimited(`fb:${auth.user.id}`, 20)) return Response.json({ error: 'Slow down' }, { status: 429 });
   const body = await req.json().catch(() => null);
   if (!body?.feedback) return Response.json({ error: 'feedback required' }, { status: 400 });
   const f = body.feedback;
@@ -25,7 +28,8 @@ export async function POST(req) {
     comment: typeof f.comment === 'string' ? f.comment.slice(0, 300) : '',
   };
   const trip = body.trip || {};
-  const baseProfile = body.profile || (await getProfile(body.deviceId).catch(() => null)) || {};
+  const userId = auth.user.id;
+  const baseProfile = body.profile || (await getProfile(userId).catch(() => null)) || {};
   const { profile, changes } = applyFeedback(baseProfile, feedback, {
     mode: trip.mode,
     factors: trip.factors || {},
@@ -42,8 +46,8 @@ export async function POST(req) {
   };
   let stored = true;
   try {
-    await saveFeedback(body.deviceId, record);
-    await saveProfile(body.deviceId, profile);
+    await saveFeedback(userId, record);
+    await saveProfile(userId, profile);
   } catch {
     stored = false;
   }
@@ -51,7 +55,9 @@ export async function POST(req) {
 }
 
 export async function GET(req) {
-  const deviceId = new URL(req.url).searchParams.get('deviceId');
+  const auth = requireUser(req);
+  if (auth.response) return auth.response;
+  const deviceId = auth.user.id;
   const [history, community] = await Promise.all([getHistory(deviceId, 10).catch(() => []), getCommunity().catch(() => ({}))]);
   return Response.json({ history, community, storage: storeKind() });
 }

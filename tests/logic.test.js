@@ -8,7 +8,7 @@ import { scoreRouteLighting } from '../lib/agents/lighting.js';
 import { scoreRouteCrowd, timeBand } from '../lib/agents/crowd.js';
 import { rankCandidates, normalizeProfile, conditionsContext, effectiveSafetyPriority } from '../lib/scoring.js';
 import { applyFeedback, memoryNotes } from '../lib/learning.js';
-import { estimatePair, tramStatus, rideshareFare } from '../lib/routing.js';
+import { estimatePair, tramStatus, rideshareFare, choosePairs, ferryStatus, BUILTIN_STATIONS } from '../lib/routing.js';
 import { FOOTFALL_FACTOR, crimeTimeBand } from '../lib/agents/crime.js';
 import { policyFor } from '../lib/policy.js';
 import { extractJson } from '../lib/claude.js';
@@ -288,4 +288,36 @@ test('daytime severe weather alert lets rideshare compete', () => {
 test('evening window: data decides', () => {
   assert.equal(policyFor(21, [], []).preferModes, null);
   assert.equal(policyFor(21, [], []).window, 'evening');
+});
+
+// ---- Stations: tram name bug + ferry ---------------------------------------------
+test('tram pair is found even when both stations share the same OSM name', () => {
+  const stations = [
+    { kind: 'tram', name: 'Roosevelt Island Tramway', lat: 40.757, lon: -73.9538, lines: [] },
+    { kind: 'tram', name: 'Roosevelt Island Tramway', lat: 40.7613, lon: -73.9643, lines: [] },
+  ];
+  const pairs = choosePairs(A, B, stations, 10, 'Thu');
+  assert.equal(pairs.filter((p) => p.a.kind === 'tram').length, 1);
+  assert.equal(pairs[0].a.lat, 40.757, 'boards on the island side');
+});
+
+test('ferry: same-route landings pair up, different routes do not, night service stops', () => {
+  const ri = BUILTIN_STATIONS.find((s) => /Roosevelt Island ferry/.test(s.name));
+  const e34 = BUILTIN_STATIONS.find((s) => /East 34th/.test(s.name));
+  const nearRi = [ri.lat + 0.002, ri.lon - 0.002];
+  const nearE34 = [e34.lat + 0.003, e34.lon + 0.002];
+  const day = choosePairs(nearRi, nearE34, [ri, e34], 10, 'Thu');
+  assert.equal(day.filter((p) => p.a.kind === 'ferry').length, 1);
+  assert.equal(choosePairs(nearRi, nearE34, [ri, e34], 23, 'Thu').length, 0, 'no NYC Ferry at 11 PM');
+  const other = { ...e34, lines: ['SG'] };
+  assert.equal(choosePairs(nearRi, nearE34, [ri, other], 10, 'Thu').length, 0, 'different routes');
+  assert.equal(ferryStatus(3, 'Whitehall Terminal').running, true, 'Staten Island Ferry runs 24/7');
+});
+
+test('policy treats ferry as a public option', () => {
+  const opts = [...OPTIONS, mk('ferry', 'ferry', 25, [4.5, 4.5])];
+  const risks = { ...RISKY_TRANSIT, ferry: [5, 0, 5, 0] };
+  const agents = agentsFor(risks, { sky: 'daylight', severity: 0, hour: 10 });
+  const { ranking } = rankCandidates(opts, agents, {}, { hour: 10 });
+  assert.equal(ranking.find((r) => r.id === 'ferry').preferred, true);
 });

@@ -9,9 +9,10 @@ const MODES = [
   ['rideshare', 'Rideshare'],
   ['subway', 'Subway'],
   ['tram', 'Tram'],
+  ['ferry', 'Ferry'],
 ];
 
-export default function PrefsSheet({ profile, onSave, onClose, onReset }) {
+export default function PrefsSheet({ profile, onSave, onClose, onReset, user, onLogout }) {
   const [p, setP] = useState(profile);
   const set = (k, v) => setP((x) => ({ ...x, [k]: v }));
   const toggleMode = (m) => set('avoidModes', p.avoidModes.includes(m) ? p.avoidModes.filter((x) => x !== m) : [...p.avoidModes, m]);
@@ -21,6 +22,14 @@ export default function PrefsSheet({ profile, onSave, onClose, onReset }) {
       <div className="sheet" onClick={(e) => e.stopPropagation()}>
         <div className="grabber" />
         <h2>Preferences</h2>
+        {user && (
+          <div className="row-between account-row">
+            <span className="hint">
+              Signed in as <strong>{user.name}</strong> ({user.email})
+            </span>
+            <button className="link" onClick={onLogout}>Log out</button>
+          </div>
+        )}
 
         <label>
           Safety vs speed & cost: <strong>{Math.round(p.safetyPriority * 100)}% safety</strong>

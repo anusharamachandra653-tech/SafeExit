@@ -2,13 +2,16 @@ import { orchestrate } from '../../../lib/orchestrator.js';
 import { parsePoint, parseDeparture, rateLimited, clientKey } from '../../../lib/validate.js';
 import { getHistory, getCommunity, getProfile } from '../../../lib/store.js';
 import { memoryNotes } from '../../../lib/learning.js';
+import { requireUser } from '../../../lib/auth.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 export async function POST(req) {
-  if (rateLimited(`rec:${clientKey(req)}`, 10)) {
+  const auth = requireUser(req);
+  if (auth.response) return auth.response;
+  if (rateLimited(`rec:${auth.user.id}`, 10)) {
     return Response.json({ error: 'Too many requests. Wait a minute and try again.' }, { status: 429 });
   }
   let body;
@@ -26,7 +29,7 @@ export async function POST(req) {
     return Response.json({ error: err.message }, { status: 400 });
   }
   const when = parseDeparture(body.departure);
-  const deviceId = body.deviceId;
+  const deviceId = auth.user.id; // learning is tied to the account
 
   const [history, community, serverProfile] = await Promise.all([
     getHistory(deviceId, 5).catch(() => []),

@@ -7,7 +7,8 @@ import { DATASETS, socrataBoxQuery, isoDaysAgo } from '../../../lib/opendata.js'
 import { bboxOf } from '../../../lib/geo.js';
 import { darknessLevel, nyParts, hourDistance } from '../../../lib/time.js';
 import { weatherSeverity, describeCode } from '../../../lib/agents/weather.js';
-import { rateLimited, clientKey } from '../../../lib/validate.js';
+import { rateLimited } from '../../../lib/validate.js';
+import { requireUser } from '../../../lib/auth.js';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -17,7 +18,9 @@ const cache = new Map();
 const PERSONAL = /ROBBERY|ASSAULT|RAPE|SEX CRIME|MURDER|KIDNAP|WEAPON/;
 
 export async function POST(req) {
-  if (rateLimited(`trk:${clientKey(req)}`, 30)) return Response.json({ error: 'Slow down' }, { status: 429 });
+  const auth = requireUser(req);
+  if (auth.response) return auth.response;
+  if (rateLimited(`trk:${auth.user.id}`, 30)) return Response.json({ error: 'Slow down' }, { status: 429 });
   const body = await req.json().catch(() => ({}));
   const lat = Number(body.lat);
   const lon = Number(body.lon);
