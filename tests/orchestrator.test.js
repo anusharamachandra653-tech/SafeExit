@@ -10,6 +10,7 @@ const calls = [];
 let claudeMode = 'good';
 let lastPayload = null;
 let overpassFail = false;
+let overpassXml = false;
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -61,6 +62,12 @@ globalThis.fetch = async (url, opts = {}) => {
   if (url.includes('routing.openstreetmap.de')) return osrm(url);
   if (url.includes('overpass')) {
     if (overpassFail && decodeURIComponent(opts.body).includes('aerialway')) return json({ error: 'busy' }, 504);
+    if (overpassXml) {
+      return new Response('<?xml version="1.0" encoding="UTF-8"?><osm><remark> runtime error: open64: 0 Success /osm3s_osm_base Dispatcher_Client::request_read_and_idx::timeout. </remark></osm>', {
+        status: 200,
+        headers: { 'content-type': 'application/osm3s+xml' },
+      });
+    }
     return overpassResponse(opts.body);
   }
   if (url.includes('5uac-w243')) {
@@ -93,11 +100,11 @@ globalThis.fetch = async (url, opts = {}) => {
       const payload = JSON.parse(body.messages[0].content);
       lastPayload = payload;
       const pick =
-        claudeMode === 'override' ? payload.options[payload.options.length - 1]
+        claudeMode === 'override' ? { id: 'rideshare' }
         : claudeMode === 'pick-rideshare' ? payload.options.find((o) => o.id === 'rideshare') || payload.options[0]
         : payload.options[0];
       return json({ content: [{ type: 'text', text: JSON.stringify({
-        recommended_id: pick.id, runner_up_id: payload.options[1].id, headline: 'Take the tram, short covered wait',
+        recommended_id: pick.id, runner_up_id: payload.options[1]?.id ?? null, headline: 'Take the tram, short covered wait',
         why: ['Rain makes long walks worse.', 'Short exposed time.'], tradeoffs: ['Slightly slower than a car.'],
         watch_outs: ['Check tram hours.'], confidence: 'medium', deviates_from_baseline: false, deviation_reason: null,
       }) }] });
@@ -108,6 +115,7 @@ globalThis.fetch = async (url, opts = {}) => {
 };
 
 const { orchestrate } = await import('../lib/orchestrator.js');
+const { clearOverpassCache } = await import('../lib/opendata.js');
 const byMode = (r, id) => r.candidates.find((c) => c.id === id)?.mode;
 
 test('full pipeline with Claude orchestrator', async () => {
@@ -135,15 +143,13 @@ test('full pipeline with Claude orchestrator', async () => {
   console.log('ranking:', r.ranking.map((x) => `${x.id}:${x.total}`).join(' '));
 });
 
-test('far-off Claude override is rejected', async () => {
+test('a pick outside the allowed options is rejected (rule-based fallback)', async () => {
   claudeMode = 'override';
-  const r = await orchestrate({ origin: A, dest: B, when: new Date(), profile: {} });
-  const last = r.ranking[r.ranking.length - 1];
-  const allowed = last.preferred && r.ranking[0].total - last.total <= 8;
-  if (!allowed) {
-    assert.equal(r.decidedBy, 'rules');
-    assert.match(r.orchestratorError, /override rejected/);
-  } else assert.equal(r.decidedBy, 'claude');
+  const r = await orchestrate({ origin: A, dest: B, when: new Date('2026-12-04T15:00:00Z'), profile: {} });
+  assert.equal(r.decidedBy, 'rules');
+  assert.match(r.orchestratorError, /non-eligible/);
+  assert.notEqual(byMode(r, r.decision.recommendedId), 'rideshare');
+  claudeMode = 'good';
 });
 
 test('10 AM: Claude cannot push rideshare past the daytime policy', async () => {
@@ -164,12 +170,36 @@ test('11 PM: rideshare is recommended', async () => {
 
 test('station lookup failure falls back to the built-in station table', async () => {
   claudeMode = 'good';
+  clearOverpassCache();
   overpassFail = true;
   const r = await orchestrate({ origin: A, dest: B, when: new Date(), profile: {} });
   overpassFail = false;
   const modes = r.candidates.map((c) => c.mode);
   assert.ok(modes.includes('tram') && modes.includes('subway'), modes.join(','));
-  assert.ok(r.warnings.some((w) => /built-in station table/.test(w)));
+  assert.ok(r.notices.some((w) => /built-in station list/.test(w)));
+  assert.equal(r.warnings.length, 0, 'fallback is a quiet notice, not a warning');
+});
+
+test('Overpass XML error pages are handled on every mirror, without crashing agents', async () => {
+  clearOverpassCache();
+  overpassXml = true;
+  const r = await orchestrate({ origin: A, dest: B, when: new Date('2026-12-04T15:00:00Z'), profile: {} });
+  overpassXml = false;
+  clearOverpassCache();
+  assert.ok(r.candidates.some((c) => c.mode === 'tram'), 'built-in stations still give a tram option');
+  assert.ok(!JSON.stringify(r.warnings).includes('Unexpected token'));
+  assert.ok(!JSON.stringify(r.notices).includes('Unexpected token'));
+  const lighting = r.agents.find((a) => a.id === 'lighting');
+  assert.notEqual(lighting.status, 'unavailable');
+  const overpassHosts = new Set(calls.filter((u) => u.includes('interpreter')).map((u) => new URL(u).host));
+  assert.ok(overpassHosts.size >= 3, `tried mirrors: ${[...overpassHosts]}`);
+});
+
+test('Claude only sees options it is allowed to recommend', async () => {
+  claudeMode = 'good';
+  await orchestrate({ origin: A, dest: B, when: new Date('2026-12-04T15:00:00Z'), profile: {} });
+  assert.ok(lastPayload.options.every((o) => o.allowedByTimePolicy), 'only policy-allowed options are choosable');
+  assert.ok(!lastPayload.options.some((o) => o.id === 'rideshare'));
 });
 
 test('invalid Claude output falls back to rules', async () => {

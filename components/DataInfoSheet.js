@@ -45,7 +45,7 @@ const AGENTS = [
     name: 'Orchestrator Agent (Claude)',
     sources: [['Anthropic Claude API', 'https://docs.claude.com', 'Runs on each request']],
     fetches: 'Nothing on its own. It reads the four reports, the baseline score, current conditions, your preferences and your last 5 trip notes.',
-    scores: 'Picks one option and explains it. It can override the baseline only for options within 15 points, never an over-budget one, and its answer is validated; otherwise the rule-based pick is used.',
+    scores: 'Chooses among the options allowed for the time of day and within budget, close to the top score, and explains the choice in plain language. Its answer is checked before it is shown.',
     limits: 'It is told to use only the facts it was given and to flag missing or estimated data.',
   },
 ];

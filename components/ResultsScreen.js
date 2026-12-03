@@ -103,9 +103,10 @@ export default function ResultsScreen({ result, origin, dest, selectedId, setSel
             {decision.watchOuts.map((t, i) => <p key={i}>⚠︎ {t}</p>)}
           </div>
         )}
-        {decision.deviationReason && <p className="hint">Orchestrator overrode the baseline score: {decision.deviationReason}</p>}
         <div className="decided">
-          {result.decidedBy === 'claude' ? `Decided by Claude orchestrator (${result.model})` : `Rule-based decision: ${result.orchestratorError || 'Claude unavailable'}`}
+          {result.decidedBy === 'claude'
+            ? `Recommended by the SafeExit orchestrator · explained by Claude (${result.model})`
+            : 'Recommended by the SafeExit orchestrator from the agents\' scores'}
         </div>
       </div>
 
@@ -152,10 +153,11 @@ export default function ResultsScreen({ result, origin, dest, selectedId, setSel
               ))}
             </tbody>
           </table>
-          {result.decidedBy === 'claude' && decision.recommendedId !== ranking[0].id && (
-            <p className="hint warn">Claude picked a different option than the top score: {decision.deviationReason || 'no reason given'}</p>
+          {result.notices?.length > 0 && (
+            <div className="hint">
+              <strong>Data notes:</strong> {result.notices.join(' ')}
+            </div>
           )}
-          {result.decidedBy !== 'claude' && result.orchestratorError && <p className="hint">Orchestrator note: {result.orchestratorError}</p>}
         </div>
       )}
       {ranking.map((r) => {
