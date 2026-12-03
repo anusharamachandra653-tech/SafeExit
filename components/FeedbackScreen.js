@@ -19,12 +19,14 @@ const TRADEOFFS = [
   ['felt_unsafe', 'Should have been safer'],
 ];
 
-export default function FeedbackScreen({ route, recommendedId, onSubmit, onSkip, learned, onDone, busy, error }) {
+export default function FeedbackScreen({ route, recommendedLabel, onSubmit, onSkip, learned, onDone, busy, error }) {
+  // Nothing is pre-selected: every answer must come from the rider, so the learning isn't biased.
   const [rating, setRating] = useState(0);
-  const [followed, setFollowed] = useState(route.id === recommendedId ? 'yes' : 'no');
-  const [tradeoff, setTradeoff] = useState('right');
+  const [followed, setFollowed] = useState(null);
+  const [tradeoff, setTradeoff] = useState(null);
   const [mattered, setMattered] = useState([]);
   const [comment, setComment] = useState('');
+  const missing = [!rating && 'safety rating', !followed && 'whether you followed the recommendation', !tradeoff && 'the trade-off'].filter(Boolean);
 
   if (learned) {
     return (
@@ -53,9 +55,17 @@ export default function FeedbackScreen({ route, recommendedId, onSubmit, onSkip,
               <em>{Math.round(v * 100)}%</em>
             </div>
           ))}
+          {Object.keys(learned.profile.modeAffinity || {}).length > 0 && (
+            <p className="hint">
+              Mode preferences:{' '}
+              {Object.entries(learned.profile.modeAffinity)
+                .map(([m, v]) => `${m} ${v > 0 ? '+' : ''}${Math.round(v * 100)}`)
+                .join(' · ')}
+            </p>
+          )}
           <p className="hint">
-            Balance: {Math.round(learned.profile.safetyPriority * 100)}% safety / {Math.round((1 - learned.profile.safetyPriority) * 100)}% speed & cost.
-            The orchestrator also reads your last few trip notes on the next plan.
+            Baseline balance: {Math.round(learned.profile.safetyPriority * 100)}% safety / {Math.round((1 - learned.profile.safetyPriority) * 100)}% speed & cost
+            (adjusted per trip for conditions). The orchestrator also reads your last few trip notes on the next plan.
           </p>
         </div>
         <div className="bottom-bar">
@@ -77,7 +87,7 @@ export default function FeedbackScreen({ route, recommendedId, onSubmit, onSkip,
       </header>
 
       <div className="card">
-        <label>How safe did you feel?</label>
+        <label>How safe did you feel? *</label>
         <div className="stars">
           {[1, 2, 3, 4, 5].map((n) => (
             <button key={n} className={rating >= n ? 'on' : ''} onClick={() => setRating(n)} aria-label={`${n} of 5`}>
@@ -86,13 +96,13 @@ export default function FeedbackScreen({ route, recommendedId, onSubmit, onSkip,
           ))}
         </div>
 
-        <label>Did you take the recommended option?</label>
+        <label>Did you take the recommended option{recommendedLabel ? ` (${recommendedLabel})` : ''}? *</label>
         <div className="seg">
           <button className={followed === 'yes' ? 'on' : ''} onClick={() => setFollowed('yes')}>Yes</button>
           <button className={followed === 'no' ? 'on' : ''} onClick={() => setFollowed('no')}>No</button>
         </div>
 
-        <label>The trade-off was…</label>
+        <label>The trade-off was… *</label>
         <div className="chips">
           {TRADEOFFS.map(([k, l]) => (
             <button key={k} className={`chip ${tradeoff === k ? 'on' : ''}`} onClick={() => setTradeoff(k)}>{l}</button>
@@ -110,13 +120,14 @@ export default function FeedbackScreen({ route, recommendedId, onSubmit, onSkip,
         <textarea value={comment} maxLength={300} onChange={(e) => setComment(e.target.value)} placeholder="e.g. the bridge path felt empty" />
       </div>
 
+      {missing.length > 0 && <p className="hint">Still needed: {missing.join(', ')}.</p>}
       {error && <div className="alert">{error}</div>}
 
       <div className="bottom-bar two">
         <button className="ghost" onClick={onSkip}>Skip</button>
         <button
           className="primary"
-          disabled={!rating || busy}
+          disabled={missing.length > 0 || busy}
           onClick={() => onSubmit({ safetyRating: rating, followed, tradeoff, mattered, comment })}
         >
           {busy ? 'Learning…' : 'Submit'}

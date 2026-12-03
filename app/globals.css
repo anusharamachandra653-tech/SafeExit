@@ -177,3 +177,24 @@ input:focus, textarea:focus { outline: 2px solid var(--mint); outline-offset: 1p
 }
 .sheet h2 { margin: 4px 0; }
 .grabber { width: 40px; height: 5px; border-radius: 3px; background: var(--line); align-self: center; }
+
+/* Data transparency */
+.data-table { display: grid; grid-template-columns: minmax(96px, 38%) 1fr; gap: 4px 10px; margin: 2px 0 0; font-size: 12.5px; }
+.data-row { display: contents; }
+.data-table dt { color: var(--muted); }
+.data-table dd { margin: 0; color: var(--text); }
+.agent-row .data-table { margin-top: 6px; }
+.link { background: none; border: 0; padding: 0; color: var(--mint); font-size: 13px; text-align: left; }
+.section-row { margin-top: 10px; }
+.section-row .section { margin: 0; }
+.score-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.score-list span { background: var(--bg); border-radius: 8px; padding: 3px 8px; font-size: 12.5px; }
+.score-list span.on { outline: 1px solid var(--mint); }
+.info-block { gap: 6px; }
+.top .chips { flex-wrap: nowrap; }
+
+/* Conditions banner */
+.conditions { border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; font-size: 13px; background: var(--card); border-left: 4px solid var(--mint); }
+.conditions.moderate { border-left-color: var(--warn); }
+.conditions.demanding { border-left-color: #7FA8FF; }
+.conditions span { color: var(--muted); }

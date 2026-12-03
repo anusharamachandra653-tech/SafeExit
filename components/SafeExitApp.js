@@ -7,6 +7,7 @@ import ResultsScreen from './ResultsScreen.js';
 import TrackingScreen from './TrackingScreen.js';
 import FeedbackScreen from './FeedbackScreen.js';
 import PrefsSheet from './PrefsSheet.js';
+import DataInfoSheet from './DataInfoSheet.js';
 import { streamRecommend, postJson } from '../lib/client/api.js';
 import { deviceId, loadProfile, saveProfile, resetProfile, loadLastPlaces, saveLastPlaces } from '../lib/client/storage.js';
 import { DEMO_TRIP } from '../lib/client/presets.js';
@@ -19,6 +20,7 @@ export default function SafeExitApp() {
   const [departure, setDeparture] = useState(null); // datetime-local string or null (= now)
   const [profile, setProfile] = useState(normalizeProfile(DEFAULT_PROFILE));
   const [showPrefs, setShowPrefs] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
   const [progress, setProgress] = useState({});
   const [result, setResult] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
@@ -64,7 +66,14 @@ export default function SafeExitApp() {
             if (ev.type === 'routes') return { ...p, candidates: ev.candidates };
             if (ev.type === 'agent-start') return { ...p, agents: { ...p.agents, [ev.id]: { done: false } } };
             if (ev.type === 'agent-done')
-              return { ...p, agents: { ...p.agents, [ev.agent.id]: { done: true, status: ev.agent.status, summary: ev.agent.summary, ms: ev.agent.ms } } };
+              return {
+                ...p,
+                agents: {
+                  ...p.agents,
+                  [ev.agent.id]: { done: true, status: ev.agent.status, summary: ev.agent.summary, ms: ev.agent.ms, dataUsed: ev.agent.dataUsed },
+                },
+              };
+            if (ev.type === 'conditions') return { ...p, conditions: ev.conditions };
             return p;
           });
         },
@@ -90,6 +99,10 @@ export default function SafeExitApp() {
     setBusy(true);
     setError('');
     const rank = result.ranking.find((r) => r.id === trip.route.id);
+    const recId = result.decision.recommendedId;
+    const recRoute = result.candidates.find((c) => c.id === recId);
+    const recRank = result.ranking.find((r) => r.id === recId);
+    const summarize = (c, r) => (c && r ? { mode: c.mode, cost: c.cost?.high || 0, minutes: Math.round(c.durationMin), safety: r.safetyScore } : null);
     try {
       const res = await postJson('/api/feedback', {
         deviceId: deviceId(),
@@ -101,6 +114,7 @@ export default function SafeExitApp() {
           factors: rank?.factors || {},
           timeBand: result.departure.band,
           decidedBy: result.decidedBy,
+          compare: { taken: summarize(trip.route, rank), recommended: summarize(recRoute, recRank) },
         },
       });
       setProfile(res.profile);
@@ -134,6 +148,7 @@ export default function SafeExitApp() {
           error={error}
           onPlan={() => plan()}
           onPrefs={() => setShowPrefs(true)}
+          onInfo={() => setShowInfo(true)}
         />
       )}
       {screen === 'analyzing' && (
@@ -169,7 +184,7 @@ export default function SafeExitApp() {
       {screen === 'feedback' && trip && (
         <FeedbackScreen
           route={trip.route}
-          recommendedId={result?.decision.recommendedId}
+          recommendedLabel={result?.candidates.find((c) => c.id === result.decision.recommendedId)?.label}
           busy={busy}
           error={error}
           learned={learned}
@@ -178,6 +193,7 @@ export default function SafeExitApp() {
           onDone={backToPlan}
         />
       )}
+      {showInfo && <DataInfoSheet onClose={() => setShowInfo(false)} />}
       {showPrefs && (
         <PrefsSheet
           profile={profile}

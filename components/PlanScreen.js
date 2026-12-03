@@ -87,7 +87,7 @@ function toLocalInput(d) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export default function PlanScreen({ origin, dest, setOrigin, setDest, departure, setDeparture, onPlan, onPrefs, profile, error }) {
+export default function PlanScreen({ origin, dest, setOrigin, setDest, departure, setDeparture, onPlan, onPrefs, onInfo, profile, error }) {
   const [custom, setCustom] = useState(Boolean(departure));
   const ready = origin && dest;
 
@@ -98,7 +98,10 @@ export default function PlanScreen({ origin, dest, setOrigin, setDest, departure
           <div className="brand">SafeExit</div>
           <div className="sub">Safest sensible way across NYC</div>
         </div>
-        <button className="chip" onClick={onPrefs}>Preferences</button>
+        <div className="chips">
+          <button className="chip" onClick={onInfo}>Data</button>
+          <button className="chip" onClick={onPrefs}>Preferences</button>
+        </div>
       </header>
 
       <button
@@ -146,11 +149,12 @@ export default function PlanScreen({ origin, dest, setOrigin, setDest, departure
 
       <div className="card subtle">
         <div className="row-between">
-          <span>Your balance</span>
+          <span>Your baseline balance</span>
           <strong>
             {Math.round(profile.safetyPriority * 100)}% safety · {Math.round((1 - profile.safetyPriority) * 100)}% speed/cost
           </strong>
         </div>
+        <div className="hint">Adjusted per trip: lower on clear days, higher at night or in bad weather.</div>
         {profile.budget != null && <div className="hint">Budget: up to ${profile.budget}</div>}
         {profile.trips > 0 && <div className="hint">Learned from {profile.trips} trip{profile.trips > 1 ? 's' : ''}.</div>}
       </div>

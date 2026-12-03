@@ -13,18 +13,27 @@ export async function POST(req) {
   const body = await req.json().catch(() => null);
   if (!body?.feedback) return Response.json({ error: 'feedback required' }, { status: 400 });
   const f = body.feedback;
+  const rating = Number(f.safetyRating);
+  if (!(rating >= 1 && rating <= 5)) return Response.json({ error: 'Please rate how safe you felt (1-5).' }, { status: 400 });
+  if (f.followed !== 'yes' && f.followed !== 'no') return Response.json({ error: 'Please say whether you took the recommended option.' }, { status: 400 });
+  // No silent defaults: unanswered questions are recorded as unanswered and do not move the learning.
   const feedback = {
-    safetyRating: Math.max(1, Math.min(5, Number(f.safetyRating) || 3)),
-    tradeoff: TRADEOFFS.includes(f.tradeoff) ? f.tradeoff : 'right',
+    safetyRating: Math.round(rating),
+    tradeoff: TRADEOFFS.includes(f.tradeoff) ? f.tradeoff : null,
     mattered: (Array.isArray(f.mattered) ? f.mattered : []).filter((x) => MATTERED.includes(x)),
-    followed: f.followed === 'no' ? 'no' : 'yes',
+    followed: f.followed,
     comment: typeof f.comment === 'string' ? f.comment.slice(0, 300) : '',
   };
   const trip = body.trip || {};
   const baseProfile = body.profile || (await getProfile(body.deviceId).catch(() => null)) || {};
-  const { profile, changes } = applyFeedback(baseProfile, feedback, trip.factors || {});
+  const { profile, changes } = applyFeedback(baseProfile, feedback, {
+    mode: trip.mode,
+    factors: trip.factors || {},
+    compare: trip.compare,
+  });
   const record = {
     ...feedback,
+    recommendedMode: typeof trip.compare?.recommended?.mode === 'string' ? trip.compare.recommended.mode : null,
     mode: typeof trip.mode === 'string' ? trip.mode : null,
     routeId: typeof trip.routeId === 'string' ? trip.routeId : null,
     timeBand: typeof trip.timeBand === 'string' ? trip.timeBand : null,

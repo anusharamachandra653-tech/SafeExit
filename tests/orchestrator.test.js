@@ -8,6 +8,7 @@ const A = [40.7556, -73.9557];
 const B = [40.7596, -73.9612];
 const calls = [];
 let claudeMode = 'good';
+let lastPayload = null;
 
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -86,7 +87,8 @@ globalThis.fetch = async (url, opts = {}) => {
     if (body.system.includes('Orchestrator Agent')) {
       if (claudeMode === 'bad') return json({ content: [{ type: 'text', text: '{"recommended_id":"nope"}' }] });
       const payload = JSON.parse(body.messages[0].content);
-      const pick = payload.options.find((o) => o.id.startsWith('tram')) || payload.options[0];
+      lastPayload = payload;
+      const pick = claudeMode === 'override' ? payload.options[payload.options.length - 1] : payload.options[0];
       return json({ content: [{ type: 'text', text: JSON.stringify({
         recommended_id: pick.id, runner_up_id: payload.options[1].id, headline: 'Take the tram, short covered wait',
         why: ['Rain makes long walks worse.', 'Short exposed time.'], tradeoffs: ['Slightly slower than a car.'],
@@ -109,7 +111,11 @@ test('full pipeline with Claude orchestrator', async () => {
   for (const m of ['walk', 'bike', 'rideshare', 'tram', 'subway']) assert.ok(modes.includes(m), `missing ${m}: ${modes}`);
   assert.equal(r.agents.length, 4);
   for (const a of r.agents) assert.notEqual(a.status, 'unavailable', `${a.id}: ${a.error}`);
-  assert.ok(r.decision.recommendedId.startsWith('tram'));
+  assert.equal(r.decision.recommendedId, r.ranking[0].id);
+  assert.ok(r.conditions && typeof r.conditions.effectiveSafetyPriority === 'number');
+  assert.ok(lastPayload.conditions.level, 'conditions passed to Claude');
+  for (const a of r.agents) assert.ok(a.dataUsed.length >= 4, `${a.id} reports the data it used`);
+  console.log('crime data used:', r.agents.find((a) => a.id === 'crime').dataUsed.map((d) => `${d.label}: ${d.value}`).join(' | '));
   assert.ok(events.includes('routes') && events.filter((e) => e === 'agent-done').length === 4 && events.at(-1) === 'done');
   const weather = r.agents.find((a) => a.id === 'weather');
   assert.ok(weather.perRoute.walk.risk > weather.perRoute.rideshare.risk);
@@ -119,6 +125,16 @@ test('full pipeline with Claude orchestrator', async () => {
   assert.equal(overpassCalls, 2, 'stations + one shared context query');
   console.log('candidates:', r.candidates.map((c) => `${c.id} ${Math.round(c.durationMin)}min`).join(', '));
   console.log('ranking:', r.ranking.map((x) => `${x.id}:${x.total}`).join(' '));
+});
+
+test('far-off Claude override is rejected', async () => {
+  claudeMode = 'override';
+  const r = await orchestrate({ origin: A, dest: B, when: new Date(), profile: {} });
+  const last = r.ranking[r.ranking.length - 1];
+  if (r.ranking[0].total - last.total > 15) {
+    assert.equal(r.decidedBy, 'rules');
+    assert.match(r.orchestratorError, /override rejected/);
+  } else assert.equal(r.decidedBy, 'claude');
 });
 
 test('invalid Claude output falls back to rules', async () => {

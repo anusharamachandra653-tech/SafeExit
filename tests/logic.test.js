@@ -6,7 +6,7 @@ import { weatherSeverity, routeWeatherRisk } from '../lib/agents/weather.js';
 import { incidentWeight, scoreRouteCrime } from '../lib/agents/crime.js';
 import { scoreRouteLighting } from '../lib/agents/lighting.js';
 import { scoreRouteCrowd, timeBand } from '../lib/agents/crowd.js';
-import { rankCandidates, normalizeProfile } from '../lib/scoring.js';
+import { rankCandidates, normalizeProfile, conditionsContext, effectiveSafetyPriority } from '../lib/scoring.js';
 import { applyFeedback, memoryNotes } from '../lib/learning.js';
 import { estimatePair, tramStatus, rideshareFare } from '../lib/routing.js';
 import { extractJson } from '../lib/claude.js';
@@ -103,7 +103,7 @@ test('ranking respects budget, avoid list and missing data', () => {
 
 test('feedback learning moves weights and balance, with a floor', () => {
   const base = normalizeProfile({});
-  const { profile, changes } = applyFeedback(base, { safetyRating: 2, tradeoff: 'felt_unsafe', mattered: ['lighting'] }, { lighting: 80, crime: 10 });
+  const { profile, changes } = applyFeedback(base, { safetyRating: 2, tradeoff: 'felt_unsafe', mattered: ['lighting'] }, { mode: 'walk', factors: { lighting: 80, crime: 10 } });
   assert.ok(profile.weights.lighting > base.weights.lighting);
   assert.ok(profile.safetyPriority > base.safetyPriority);
   assert.equal(profile.trips, 1);
@@ -111,7 +111,9 @@ test('feedback learning moves weights and balance, with a floor', () => {
   const sum = Object.values(profile.weights).reduce((a, b) => a + b, 0);
   assert.ok(Math.abs(sum - 1) < 0.01);
   let p = base;
-  for (let i = 0; i < 30; i++) p = applyFeedback(p, { safetyRating: 5, tradeoff: 'too_slow', mattered: ['crime'] }).profile;
+  assert.ok(profile.modeAffinity.walk < 0, 'low rating lowers that mode');
+  for (let i = 0; i < 30; i++) p = applyFeedback(p, { safetyRating: 5, tradeoff: 'too_slow', mattered: ['crime'] }, { mode: 'tram' }).profile;
+  assert.ok(p.modeAffinity.tram <= 1 && p.modeAffinity.tram > 0.5);
   assert.ok(p.weights.weather >= 0.04);
   assert.ok(p.safetyPriority >= 0.35);
   assert.equal(memoryNotes([{ mode: 'tram', timeBand: 'evening', safetyRating: 4, mattered: ['lighting'] }]).length, 1);
@@ -132,4 +134,76 @@ test('extractJson handles fenced and bare JSON', () => {
   assert.deepEqual(extractJson('```json\n{"a":1}\n```'), { a: 1 });
   assert.deepEqual(extractJson('Sure: {"b":2} done'), { b: 2 });
   assert.equal(extractJson('nope'), null);
+});
+
+
+// ---- Condition-aware weighting (the "always rideshare" fix) ----------------
+const mk = (id, mode, minutes, cost) => ({ id, mode, label: id, durationMin: minutes, cost: { low: cost[0], high: cost[1] }, legs: [], notes: [] });
+const OPTIONS = [
+  mk('tram', 'tram', 18, [3, 3]),
+  mk('subway', 'subway', 22, [3, 3]),
+  mk('walk', 'walk', 65, [0, 0]),
+  mk('bike', 'bike', 20, [4.99, 4.99]),
+  mk('rideshare', 'rideshare', 20, [18, 27]),
+];
+function agentsFor(risks, { sky, severity, hour }) {
+  const per = (f) => Object.fromEntries(Object.entries(risks).map(([id, r]) => [id, { risk: r[f] }]));
+  return [
+    { id: 'crime', perRoute: per(0), evidence: {} },
+    { id: 'lighting', perRoute: per(1), evidence: { sky } },
+    { id: 'crowd', perRoute: per(2), evidence: { hour } },
+    { id: 'weather', perRoute: per(3), evidence: { severity } },
+  ];
+}
+
+test('clear afternoon: cheap transit beats rideshare', () => {
+  const agents = agentsFor(
+    { tram: [20, 0, 5, 0], subway: [25, 0, 6, 0], walk: [60, 0, 10, 0], bike: [30, 0, 5, 0], rideshare: [0, 0, 0, 0] },
+    { sky: 'daylight', severity: 0, hour: 14 },
+  );
+  const { ranking, conditions } = rankCandidates(OPTIONS, agents, {}, { hour: 14 });
+  assert.equal(conditions.label, 'benign');
+  assert.equal(conditions.effectiveSafetyPriority, 0.35);
+  assert.equal(ranking[0].id, 'tram');
+  assert.ok(ranking.findIndex((r) => r.id === 'rideshare') >= 2, ranking.map((r) => `${r.id}:${r.total}`).join(' '));
+});
+
+test('late night + rain: rideshare wins', () => {
+  const agents = agentsFor(
+    { tram: [30, 25, 50, 30], subway: [35, 25, 55, 30], walk: [75, 40, 70, 60], bike: [45, 35, 60, 70], rideshare: [2, 1, 2, 3] },
+    { sky: 'dark', severity: 55, hour: 1 },
+  );
+  const { ranking, conditions } = rankCandidates(OPTIONS, agents, {}, { hour: 1 });
+  assert.equal(conditions.label, 'demanding');
+  assert.ok(conditions.effectiveSafetyPriority >= 0.8);
+  assert.equal(ranking[0].id, 'rideshare', ranking.map((r) => `${r.id}:${r.total}`).join(' '));
+});
+
+test('dark but dry evening with low risks still favors transit', () => {
+  const agents = agentsFor(
+    { tram: [15, 10, 20, 0], subway: [20, 10, 20, 0], walk: [60, 30, 40, 0], bike: [30, 20, 30, 0], rideshare: [1, 0, 1, 0] },
+    { sky: 'dark', severity: 5, hour: 19 },
+  );
+  const { ranking } = rankCandidates(OPTIONS, agents, {}, { hour: 19 });
+  assert.equal(ranking[0].id, 'tram', ranking.map((r) => `${r.id}:${r.total}`).join(' '));
+});
+
+test('conditions context and priority mapping', () => {
+  assert.equal(conditionsContext([], 14).value, 0);
+  assert.equal(effectiveSafetyPriority(0.7, 0), 0.35);
+  assert.equal(effectiveSafetyPriority(0.7, 1), 0.85);
+});
+
+test('feedback: unanswered trade-off does not move the balance; skipping the recommendation teaches', () => {
+  const base = normalizeProfile({});
+  const neutral = applyFeedback(base, { safetyRating: 3, followed: 'yes', tradeoff: null, mattered: [] }, { mode: 'tram' });
+  assert.equal(neutral.profile.safetyPriority, base.safetyPriority);
+  const chosePricier = applyFeedback(
+    base,
+    { safetyRating: 4, followed: 'no', tradeoff: null, mattered: [] },
+    { mode: 'rideshare', compare: { taken: { mode: 'rideshare', cost: 25, minutes: 20, safety: 98 }, recommended: { mode: 'tram', cost: 3, minutes: 18, safety: 85 } } },
+  );
+  assert.ok(chosePricier.profile.safetyPriority > base.safetyPriority);
+  assert.ok(chosePricier.profile.modeAffinity.rideshare > 0);
+  assert.ok(chosePricier.profile.modeAffinity.tram < 0);
 });

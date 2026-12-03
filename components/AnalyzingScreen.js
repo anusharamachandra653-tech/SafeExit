@@ -1,5 +1,7 @@
 'use client';
 
+import DataTable from './DataTable.js';
+
 const AGENTS = [
   { id: 'weather', name: 'Weather Agent', what: 'Forecast + NWS alerts' },
   { id: 'crime', name: 'Crime Agent', what: 'NYPD reported incidents near each path' },
@@ -10,7 +12,7 @@ const AGENTS = [
 const STATUS_TEXT = { live: 'Live data', estimated: 'Estimated', partial: 'Partial data', unavailable: 'Unavailable' };
 
 export default function AnalyzingScreen({ progress, onCancel }) {
-  const { stage, message, agents = {}, candidates = [] } = progress;
+  const { stage, message, agents = {}, candidates = [], conditions } = progress;
   const orchestrating = stage === 'orchestrator';
   return (
     <div className="screen">
@@ -41,6 +43,7 @@ export default function AnalyzingScreen({ progress, onCancel }) {
                   {s?.ms != null && <span className="ms">{(s.ms / 1000).toFixed(1)}s</span>}
                 </div>
                 <div className="hint">{s?.summary || a.what}</div>
+                {s?.done && <DataTable rows={(s.dataUsed || []).filter((r) => r.label !== 'How it is used')} limit={3} />}
               </div>
             </div>
           );
@@ -50,6 +53,12 @@ export default function AnalyzingScreen({ progress, onCancel }) {
           <div>
             <div className="agent-name">Orchestrator Agent</div>
             <div className="hint">Weighs every report against your preferences and past feedback</div>
+            {conditions && (
+              <div className="hint">
+                Conditions: {conditions.label} ({conditions.reasons.join(', ')}) → {Math.round(conditions.effectiveSafetyPriority * 100)}% safety /{' '}
+                {Math.round((1 - conditions.effectiveSafetyPriority) * 100)}% cost &amp; speed
+              </div>
+            )}
           </div>
         </div>
       </div>
