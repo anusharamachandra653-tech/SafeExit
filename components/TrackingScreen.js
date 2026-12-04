@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import MapView from './MapView.js';
 import { haversine, lineLength, pointAlong, projectOnLine } from '../lib/geo.js';
 import { postJson } from '../lib/client/api.js';
-import { MODE_ICON, formatDist, formatMin } from '../lib/client/presets.js';
+import { modeIcons, formatDist, formatMin } from '../lib/client/presets.js';
 
 const ARRIVE_M = 75;
 const OFF_ROUTE_M = 80;
@@ -165,7 +165,7 @@ export default function TrackingScreen({ route, origin, dest, onArrive, onEnd, o
       <header className="top">
         <div className="grow">
           <div className="brand small">
-            {MODE_ICON[route.mode]} {route.label}
+            {modeIcons(route)} {route.label}
           </div>
           <div className="sub">
             {arrived ? 'Arrived' : `${formatMin(remainingMin)} left · ${pct}%`} · {mode === 'sim' ? 'Simulated movement' : 'Live GPS'}

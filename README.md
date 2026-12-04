@@ -1,6 +1,6 @@
 # SafeExit v2: multi-agent safe-route recommendations for NYC
 
-Users create an account (email + password), then enter any start and destination in New York City. All six modes are compared every time: subway, Roosevelt Island Tram, ferry, walking, Citi Bike and rideshare (Uber/Lyft). Modes that can't serve a trip are listed with the reason.
+Users create an account (email + password), then enter any start and destination in New York City. All modes are compared every time: subway, Roosevelt Island Tram, ferry, bus, walking, Citi Bike and rideshare (Uber/Lyft), plus mixed routes such as tram → subway or bus → subway (each with its walking parts). Modes that can't serve a trip are listed with the reason.
 
 **Live data:** subway & ferry itineraries from [Transitous](https://transitous.org) (official MTA / NYC Ferry timetables + live updates; free for non-commercial use, attribution required), live Citi Bike dock availability (GBFS), OpenStreetMap routing, Open-Meteo + NWS weather, NYPD and 311 open data.
 

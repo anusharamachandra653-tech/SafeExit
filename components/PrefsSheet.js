@@ -10,6 +10,7 @@ const MODES = [
   ['subway', 'Subway'],
   ['tram', 'Tram'],
   ['ferry', 'Ferry'],
+  ['bus', 'Bus'],
 ];
 
 export default function PrefsSheet({ profile, onSave, onClose, onReset, user, onLogout }) {

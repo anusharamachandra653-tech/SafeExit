@@ -4,7 +4,7 @@ import { useState } from 'react';
 import MapView from './MapView.js';
 import DataTable from './DataTable.js';
 import DataInfoSheet from './DataInfoSheet.js';
-import { FACTOR_LABEL, MODE_ICON, MODE_NAME, formatCost, formatMin } from '../lib/client/presets.js';
+import { FACTOR_LABEL, MODE_ICON, MODE_NAME, modeIcons, formatCost, formatMin } from '../lib/client/presets.js';
 import { safetyLevel } from '../lib/scoring.js';
 
 const STATUS_TEXT = { live: 'Live', estimated: 'Estimated', partial: 'Partial', unavailable: 'Unavailable' };
@@ -67,7 +67,7 @@ export default function ResultsScreen({ result, origin, dest, selectedId, setSel
           <span className={`conf ${decision.confidence}`}>{decision.confidence} confidence</span>
         </div>
         <h2>
-          {MODE_ICON[rec.mode]} {decision.headline || rec.label}
+          {modeIcons(rec)} {decision.headline || rec.label}
         </h2>
         <div className="meta">
           {rec.label} · {formatMin(rec.durationMin)} · {formatCost(rec.cost)} · {safetyLevel(rankById[rec.id]?.safetyScore)} ({rankById[rec.id]?.safetyScore}/100)
@@ -115,7 +115,7 @@ export default function ResultsScreen({ result, origin, dest, selectedId, setSel
             <tbody>
               {ranking.map((r) => (
                 <tr key={r.id} className={r.id === decision.recommendedId ? 'best' : ''}>
-                  <td>{MODE_ICON[byId[r.id].mode]} {r.minutes}m · ${r.cost.toFixed(0)}</td>
+                  <td>{modeIcons(byId[r.id])} {r.minutes}m · ${r.cost.toFixed(0)}</td>
                   <td>{r.safetyRisk ?? 'n/a'}</td>
                   <td>{r.safetyUtility}</td>
                   <td>{r.timeScore}</td>
@@ -142,7 +142,7 @@ export default function ResultsScreen({ result, origin, dest, selectedId, setSel
           <button key={r.id} className={`option ${selectedId === r.id ? 'sel' : ''}`} onClick={() => setSelectedId(r.id)}>
             <div className="row-between">
               <strong>
-                {MODE_ICON[c.mode]} {c.label}
+                {modeIcons(c)} {c.label}
                 {r.id === decision.recommendedId && <span className="mini-badge">Recommended</span>}
                 {r.id === safestId && <span className="mini-badge safest">Safest</span>}
                 {c.live && <span className="mini-badge live">Live times</span>}
@@ -206,7 +206,7 @@ export default function ResultsScreen({ result, origin, dest, selectedId, setSel
               <div className="score-list">
                 {ranking.map((r) => (
                   <span key={r.id} className={r.id === selected.id ? 'on' : ''}>
-                    {MODE_ICON[byId[r.id].mode]} {a.perRoute?.[r.id]?.risk ?? 'n/a'}
+                    {modeIcons(byId[r.id])} {a.perRoute?.[r.id]?.risk ?? 'n/a'}
                   </span>
                 ))}
               </div>

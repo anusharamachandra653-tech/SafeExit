@@ -10,7 +10,7 @@ const AGENTS = [
       ['Citi Bike live station feed (bikes & docks right now)', 'https://gbfs.citibikenyc.com/gbfs/en/station_status.json', 'Updated every minute'],
       ['OpenStreetMap routing (walking, cycling, driving)', 'https://www.openstreetmap.org/copyright', 'Community-maintained'],
     ],
-    fetches: 'Real subway and ferry itineraries with departure times, the nearest Citi Bike dock that has bikes right now, and street routes for walking and driving.',
+    fetches: 'Real subway, bus and ferry itineraries with departure times, including mixed routes (e.g. tram → subway, or subway then a walk), the nearest Citi Bike dock that has bikes right now, and street routes for walking and driving.',
     scores: 'Every mode is either offered or shown as not available with the reason (e.g. no ferry landing near the destination).',
     limits: 'The Roosevelt Island Tram timetable is not published as open data, so its times are estimated. Rideshare prices are estimates (no live quote).',
   },

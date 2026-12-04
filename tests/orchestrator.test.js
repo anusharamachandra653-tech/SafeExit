@@ -61,6 +61,19 @@ function transitousResponse(url) {
       legs: [leg('WALK', o, ri, 2, 8), leg('SUBWAY', ri, lex, 11, 14, { routeShortName: 'F', headsign: 'Jamaica' }), leg('WALK', lex, d, 14, 21)],
     }] });
   }
+  if (modes === 'TRANSIT') {
+    const tramI = { name: 'Roosevelt Island Tramway', lat: 40.757, lon: -73.9538 };
+    const tramM = { name: 'Tramway Plaza', lat: 40.7613, lon: -73.9643 };
+    const lex59 = { name: 'Lexington Av/59 St', lat: 40.7626, lon: -73.9676 };
+    return json({ direct: [], itineraries: [
+      { id: 'a1', duration: 19 * 60, startTime: iso(2), endTime: iso(21), transfers: 0,
+        legs: [leg('WALK', o, ri, 2, 8), leg('SUBWAY', ri, lex, 11, 14, { routeShortName: 'F' }), leg('WALK', lex, d, 14, 21)] },
+      { id: 'a2', duration: 20 * 60, startTime: iso(4), endTime: iso(24), transfers: 1,
+        legs: [leg('WALK', o, tramI, 4, 8), leg('AERIAL_LIFT', tramI, tramM, 10, 14, { routeShortName: 'RIT' }), leg('WALK', tramM, lex59, 14, 18), leg('SUBWAY', lex59, lex59, 20, 21, { routeShortName: 'N' }), leg('WALK', lex59, d, 21, 24)] },
+      { id: 'a3', duration: 22 * 60, startTime: iso(1), endTime: iso(23), transfers: 1,
+        legs: [leg('WALK', o, ri, 1, 4), leg('BUS', ri, ri, 5, 9, { routeShortName: 'Q102' }), leg('SUBWAY', ri, lex, 11, 14, { routeShortName: 'F' }), leg('WALK', lex, d, 14, 23)] },
+    ] });
+  }
   return json({ direct: [], itineraries: [] }); // no tram / ferry itineraries in open data for this trip
 }
 
@@ -201,8 +214,7 @@ test('full pipeline with Claude orchestrator', async () => {
   assert.ok(subway.legs.some((l) => l.type === 'wait'), 'platform wait derived from real times');
   const bike = r.candidates.find((c) => c.mode === 'bike');
   assert.ok(bike.notes.some((n) => /Live: 6 bikes/.test(n)), 'live Citi Bike availability');
-  const tram = r.candidates.find((c) => c.mode === 'tram');
-  assert.equal(tram.estimated, true, 'tram falls back to the estimate when open data lacks it');
+  assert.ok(r.candidates.some((c) => c.modes.includes('tram')), 'a tram option exists (live or estimated)');
   assert.ok(r.unavailable.find((u) => u.mode === 'ferry'));
   assert.equal(r.agents.length, 4);
   for (const a of r.agents) assert.notEqual(a.status, 'unavailable', `${a.id}: ${a.error}`);
@@ -217,7 +229,7 @@ test('full pipeline with Claude orchestrator', async () => {
   const crime = r.agents.find((a) => a.id === 'crime');
   assert.ok(crime.perRoute.walk.risk >= crime.perRoute.rideshare.risk);
   const overpassCalls = calls.filter((u) => u.includes('overpass')).length;
-  assert.equal(overpassCalls, 2, 'stations + one shared context query');
+  assert.ok(overpassCalls <= 2, 'at most: stations (only if needed) + one shared context query');
   console.log('candidates:', r.candidates.map((c) => `${c.id} ${Math.round(c.durationMin)}min`).join(', '));
   console.log('ranking:', r.ranking.map((x) => `${x.id}:${x.total}`).join(' '));
 });
@@ -245,6 +257,20 @@ test('11 PM: rideshare is recommended', async () => {
   const r = await orchestrate({ origin: A, dest: B, when: elevenPm, profile: {} });
   assert.equal(r.policy.window, 'late-night');
   assert.equal(byMode(r, r.decision.recommendedId), 'rideshare');
+});
+
+test('mixed itineraries (tram → subway, bus → subway) are offered as separate options', async () => {
+  clearTransitousCache();
+  const r = await orchestrate({ origin: A, dest: B, when: new Date('2026-12-04T15:00:00Z'), profile: {} });
+  const mixed = r.candidates.filter((c) => c.modes.length > 1);
+  assert.ok(mixed.some((c) => c.modes.includes('tram') && c.modes.includes('subway')), r.candidates.map((c) => c.label).join(' | '));
+  assert.ok(mixed.some((c) => c.modes.includes('bus') && c.modes.includes('subway')));
+  const fSubway = r.candidates.filter((c) => c.label.startsWith('Subway F'));
+  assert.equal(fSubway.length, 1, 'the plain F subway option is not duplicated');
+  assert.match(fSubway[0].label, /\+ walk/);
+  assert.ok(!r.candidates.some((c) => c.mode === 'tram' && c.estimated), 'live tram itinerary replaces the estimate');
+  for (const c of mixed) assert.ok(r.ranking.some((x) => x.id === c.id), 'mixed options are scored by the agents');
+  for (const a of r.agents) for (const c of mixed) assert.ok(a.perRoute[c.id], `${a.id} scored ${c.id}`);
 });
 
 test('Transitous down: subway and tram are estimated, ferry explained', async () => {
@@ -279,9 +305,13 @@ test('recommendation never leaves a higher safety score unexplained', async () =
 test('station lookup failure falls back to the built-in station table', async () => {
   claudeMode = 'good';
   clearOverpassCache();
+  clearTransitousCache();
   overpassFail = true;
-  const r = await orchestrate({ origin: A, dest: B, when: new Date(), profile: {} });
+  transitousDown = true; // force the estimate path
+  const r = await orchestrate({ origin: A, dest: B, when: new Date('2026-12-04T15:00:00Z'), profile: {} });
   overpassFail = false;
+  transitousDown = false;
+  clearTransitousCache();
   const modes = r.candidates.map((c) => c.mode);
   assert.ok(modes.includes('tram') && modes.includes('subway'), modes.join(','));
   assert.ok(r.notices.some((w) => /built-in station list/.test(w)));
